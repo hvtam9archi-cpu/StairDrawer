@@ -19,6 +19,7 @@ namespace StairDrawer.Commands
     {
         public const string Draw = "STAIRDRAW";
         public const string Detail = "STAIRDETAIL";
+        public const string Ramp = "RAMPDRAW";
     }
 
     public sealed class StairCommands
@@ -61,8 +62,10 @@ namespace StairDrawer.Commands
         private static void ExtractDetail(Document document, ObjectId sourceId)
         {
             StairAutomaticDetailResult result = new StairDetailService().CreateAutomatic(document.Database, sourceId);
-            document.Editor.WriteMessage("\nĐã tự trích chi tiết bậc thang 1:10 và mũi bậc 1:5: {0} dim, {1} ghi chú. Các hình được nhóm và đặt ở khoảng trống bên phải mặt cắt.",
-                result.Details.Sum(d => d.DimensionCount), result.Details.Sum(d => d.NoteCount));
+            document.Editor.WriteMessage("\nĐã tự trích chi tiết bậc thang 1:10 và mũi bậc 1:5: {0} dim, {1} ghi chú. Bố cục A3 ngang 1:{2} ({3:0.##} × {4:0.##}); tiêu đề cao {5}, ghi chú cao {6}.",
+                result.Details.Sum(d => d.DimensionCount), result.Details.Sum(d => d.NoteCount), result.SheetScale,
+                StairSheetLayout.PaperWidth * result.SheetScale, StairSheetLayout.PaperHeight * result.SheetScale,
+                4 * result.SheetScale, 2 * result.SheetScale);
             try
             {
                 using (ViewTableRecord view = document.Editor.GetCurrentView())

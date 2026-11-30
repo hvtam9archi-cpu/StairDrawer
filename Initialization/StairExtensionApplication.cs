@@ -64,7 +64,7 @@ namespace StairDrawer.Initialization
 
                 UnsubscribeFromIdle();
                 document.Editor.WriteMessage(
-                    "\nStairDrawer loaded. Commands: STAIRDRAW, STAIRDETAIL.\n");
+                    "\nStairDrawer loaded. Commands: STAIRDRAW, STAIRDETAIL, RAMPDRAW.\n");
             }
             catch (AutoCADException exception)
             {

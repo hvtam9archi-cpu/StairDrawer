@@ -247,6 +247,38 @@ namespace StairDrawer.Models
         public TextAnchor Anchor { get; }
     }
 
+    internal sealed class DimensionPrimitive
+    {
+        public DimensionPrimitive(Point2 first, Point2 second, Point2 linePoint, double rotation, int scale)
+        {
+            if (!NumericValidation.IsFinite(rotation)) throw new ArgumentOutOfRangeException(nameof(rotation));
+            if (scale < 5 || scale > 1000 || scale % 5 != 0) throw new ArgumentOutOfRangeException(nameof(scale));
+            First = first; Second = second; LinePoint = linePoint; Rotation = rotation; Scale = scale;
+            var direction = new Point2(Math.Cos(rotation), Math.Sin(rotation));
+            Start = Project(first, linePoint, direction);
+            End = Project(second, linePoint, direction);
+            Measurement = (End - Start).Length;
+            if (Measurement <= 1e-6) throw new ArgumentException("A dimension requires distinct projected points.");
+            TextPosition = (Start + End) * .5 + new Point2(-direction.Y, direction.X) * (1.6 * scale);
+        }
+
+        public Point2 First { get; }
+        public Point2 Second { get; }
+        public Point2 LinePoint { get; }
+        public double Rotation { get; }
+        public int Scale { get; }
+        public Point2 Start { get; }
+        public Point2 End { get; }
+        public Point2 TextPosition { get; }
+        public double Measurement { get; }
+
+        private static Point2 Project(Point2 point, Point2 linePoint, Point2 direction)
+        {
+            Point2 delta = point - linePoint;
+            return linePoint + direction * (delta.X * direction.X + delta.Y * direction.Y);
+        }
+    }
+
     internal sealed class DrawingModel
     {
         public IList<LinePrimitive> Lines { get; } = new List<LinePrimitive>();
@@ -258,5 +290,6 @@ namespace StairDrawer.Models
         public IList<CirclePrimitive> Circles { get; } = new List<CirclePrimitive>();
 
         public IList<TextPrimitive> Texts { get; } = new List<TextPrimitive>();
+        public IList<DimensionPrimitive> Dimensions { get; } = new List<DimensionPrimitive>();
     }
 }

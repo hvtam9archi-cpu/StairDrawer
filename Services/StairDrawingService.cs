@@ -10,6 +10,14 @@ using SystemTrace = System.Diagnostics.Trace;
 
 namespace StairDrawer.Services
 {
+    internal sealed class StairDrawingPlacement
+    {
+        public StairDrawingPlacement(DrawingModel drawing, StairPlacement placement)
+        { Drawing = drawing ?? throw new ArgumentNullException(nameof(drawing)); Placement = placement ?? throw new ArgumentNullException(nameof(placement)); }
+        public DrawingModel Drawing { get; }
+        public StairPlacement Placement { get; }
+    }
+
     internal sealed class StairDrawingService
     {
         private static readonly LayerDefinition[] LayerDefinitions =
@@ -19,6 +27,8 @@ namespace StairDrawer.Services
             new LayerDefinition(StairLayers.PlanCut, 1, LineWeight.LineWeight040, "Continuous"),
             new LayerDefinition(StairLayers.SectionTrace, 4, LineWeight.LineWeight018, "CENTER"),
             new LayerDefinition(StairLayers.SectionTraceMark, 4, LineWeight.LineWeight025, "Continuous"),
+            new LayerDefinition(StairLayers.SectionDimension, 8, LineWeight.LineWeight013, "Continuous"),
+            new LayerDefinition(StairLayers.SectionLevel, 8, LineWeight.LineWeight013, "CENTER"),
             new LayerDefinition(StairLayers.PlanAnnotation, 3, LineWeight.LineWeight030, "Continuous"),
             new LayerDefinition(StairLayers.PlanText, 7, LineWeight.LineWeight018, "Continuous"),
             new LayerDefinition(StairLayers.Concrete, 1, LineWeight.LineWeight035, "Continuous"),
@@ -32,6 +42,20 @@ namespace StairDrawer.Services
         {
             if (database == null) throw new ArgumentNullException(nameof(database));
             return DrawInto(database, drawing, placement, database.CurrentSpaceId);
+        }
+
+        public int DrawBatch(Database database, IReadOnlyList<StairDrawingPlacement> drawings)
+        {
+            if (database == null) throw new ArgumentNullException(nameof(database));
+            if (drawings == null || drawings.Count == 0) throw new ArgumentException("At least one drawing is required.", nameof(drawings));
+            using (Transaction transaction = database.TransactionManager.StartTransaction())
+            {
+                int count = 0;
+                foreach (StairDrawingPlacement drawing in drawings)
+                    count += DrawInto(database, drawing.Drawing, drawing.Placement, database.CurrentSpaceId, transaction);
+                transaction.Commit();
+                return count;
+            }
         }
 
         internal ObjectId DrawAsBlock(Database database, DrawingModel drawing, StairPlacement placement, StairSectionParameters parameters)
@@ -65,7 +89,7 @@ namespace StairDrawer.Services
             }
         }
 
-        private int DrawInto(Database database, DrawingModel drawing, StairPlacement placement, ObjectId ownerId)
+        private int DrawInto(Database database, DrawingModel drawing, StairPlacement placement, ObjectId ownerId, Transaction batchTransaction = null)
         {
             if (database == null)
             {
@@ -93,7 +117,8 @@ namespace StairDrawer.Services
             var transform = new DrawingTransform(placement.Origin, xAxis, yAxis);
             int entityCount = 0;
 
-            using (Transaction transaction = database.TransactionManager.StartTransaction())
+            Transaction transaction = batchTransaction ?? database.TransactionManager.StartTransaction();
+            try
             {
                 EnsureLayers(database, transaction);
                 var currentSpace = (BlockTableRecord)transaction.GetObject(
@@ -149,6 +174,8 @@ namespace StairDrawer.Services
                     transaction);
 
                 double baseRotation = transform.Rotation;
+                ObjectId sectionFont = drawing.Dimensions.Count > 0
+                    ? StairDetailService.EnsureTextStyle(database, transaction) : database.Textstyle;
                 // Fastener heads stay visible above glass hatches and opaque metal masks, as in the preview.
                 foreach (CirclePrimitive primitive in drawing.Circles)
                 {
@@ -167,7 +194,7 @@ namespace StairDrawer.Services
                         Rotation = baseRotation + primitive.Rotation,
                         TextString = primitive.Text,
                         Layer = primitive.LayerName,
-                        TextStyleId = database.Textstyle
+                        TextStyleId = primitive.LayerName == StairLayers.SectionLevel ? sectionFont : database.Textstyle
                     };
 
                     if (primitive.Anchor == TextAnchor.MiddleCenter)
@@ -186,8 +213,20 @@ namespace StairDrawer.Services
                     entityCount++;
                 }
 
-                transaction.Commit();
+                foreach (DimensionPrimitive primitive in drawing.Dimensions)
+                {
+                    ObjectId style = StairDetailService.EnsureDimStyle(database, transaction, sectionFont, primitive.Scale);
+                    var dimension = new RotatedDimension(baseRotation + primitive.Rotation,
+                        transform.ToWorld(primitive.First), transform.ToWorld(primitive.Second), transform.ToWorld(primitive.LinePoint),
+                        "", style) { Layer = StairLayers.SectionDimension, Dimlfac = 1 };
+                    AppendEntity(currentSpace, transaction, dimension);
+                    dimension.RecomputeDimensionBlock(true);
+                    entityCount++;
+                }
+
+                if (batchTransaction == null) transaction.Commit();
             }
+            finally { if (batchTransaction == null) transaction.Dispose(); }
 
             return entityCount;
         }

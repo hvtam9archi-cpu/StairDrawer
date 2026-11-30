@@ -7,6 +7,8 @@ namespace StairDrawer.Geometry
 {
     internal static partial class StairSectionGeometry
     {
+        private const double GlassChannelLipHeight = 8.0;
+        private const double GlassChannelClearance = 2.0;
         private static void AddConnectedGlassRailings(DrawingModel drawing, StairSectionParameters p, IReadOnlyList<FlightLayout> flights, bool firstFlightCut)
         {
             var metal = new DrawingModel();
@@ -90,15 +92,17 @@ namespace StairDrawer.Geometry
                 var bandB = ConcreteBand(drawing, p, b.X, b.Y);
                 bool channel = p.GlassOptions.Mount == GlassMountType.RecessedChannel;
                 double recess = Math.Min(80, p.WaistSlabThickness * 0.55);
-                bottomA = new Point2(a.X, channel ? bandA.Item2 - recess * 0.55 : bandA.Item1 + 8);
-                bottomB = new Point2(b.X, channel ? bandB.Item2 - recess * 0.55 : bandB.Item1 + 8);
+                // Only the exposed pane is drawn: the embedded glass is hidden by the channel.
+                // A recessed channel follows the finished pitch line, not the soffit of the slab.
+                bottomA = new Point2(a.X, channel ? a.Y + GlassChannelLipHeight + GlassChannelClearance : bandA.Item1 + 8);
+                bottomB = new Point2(b.X, channel ? b.Y + GlassChannelLipHeight + GlassChannelClearance : bandB.Item1 + 8);
                 if (channel && showFixings)
                 {
-                    AddMetal(metal, new[] { new Point2(a.X, bandA.Item2 - recess), new Point2(b.X, bandB.Item2 - recess),
-                        new Point2(b.X, bandB.Item2 + 8), new Point2(a.X, bandA.Item2 + 8) });
+                    AddMetal(metal, new[] { new Point2(a.X, a.Y - recess), new Point2(b.X, b.Y - recess),
+                        new Point2(b.X, b.Y + GlassChannelLipHeight), new Point2(a.X, a.Y + GlassChannelLipHeight) });
                 }
             }
-            drawing.Polylines.Add(new PolylinePrimitive(new[] { bottomA, bottomB, topB, topA }, true, StairLayers.RailingGlass, drawOnTop: true));
+            AddVisibleGlassPanel(drawing, p, new[] { bottomA, bottomB, topB, topA });
             if (p.GlassOptions.HasPosts)
             {
                 foreach (double level in new[] { 160.0, p.RailingHeight - 150 })
@@ -213,11 +217,13 @@ namespace StairDrawer.Geometry
         {
             double half = p.GlassOptions.Thickness * 0.5;
             bool channel = !p.GlassOptions.HasPosts && p.GlassOptions.Mount == GlassMountType.RecessedChannel;
-            double start = p.GlassOptions.HasPosts ? bottom + GlassBottomGap : bottom - Math.Min(80, p.WaistSlabThickness * 0.55);
+            double start = p.GlassOptions.HasPosts ? bottom + GlassBottomGap
+                : channel ? bottom + GlassChannelLipHeight + GlassChannelClearance
+                : bottom - Math.Min(80, p.WaistSlabThickness * 0.55);
             double top = railTop - GlassHandrailClearance;
-            if (top > start) drawing.Polylines.Add(new PolylinePrimitive(new[] {
+            if (top > start) AddVisibleGlassPanel(drawing, p, new[] {
                 new Point2(x - half, start), new Point2(x + half, start), new Point2(x + half, top), new Point2(x - half, top)
-            }, true, StairLayers.RailingGlass, drawOnTop: true));
+            });
             if (handrail) AddMetalBox(metal, x - 25, bottom + p.RailingHeight, x + 25, railTop + 25);
             if (p.GlassOptions.HasPosts)
             {
@@ -227,7 +233,8 @@ namespace StairDrawer.Geometry
             }
             else if (channel && showFixings)
             {
-                AddMetalBox(metal, x - 25, start - 10, x + 25, bottom);
+                AddMetalBox(metal, x - 25, bottom - Math.Min(80, p.WaistSlabThickness * 0.55),
+                    x + 25, bottom + GlassChannelLipHeight);
             }
             else if (showFixings)
             {
@@ -239,6 +246,14 @@ namespace StairDrawer.Geometry
                 AddMetalBox(metal, x - 25, center + spread * 0.5 - radius, x + 25, center + spread * 0.5 + radius);
                 if (spread > 1) AddMetalBox(metal, x - 25, center - spread * 0.5 - radius, x + 25, center - spread * 0.5 + radius);
             }
+        }
+
+        private static void AddVisibleGlassPanel(DrawingModel drawing, StairSectionParameters parameters, IReadOnlyList<Point2> boundary)
+        {
+            // ±0.000 is the finished lower floor, matching the section level annotation.
+            List<Point2> visible = ClipSlabAboveFloor(boundary, parameters.FinishThickness);
+            if (visible.Count >= 3)
+                drawing.Polylines.Add(new PolylinePrimitive(visible, true, StairLayers.RailingGlass, drawOnTop: true));
         }
 
         private static void AddMetalBox(DrawingModel drawing, double left, double bottom, double right, double top)

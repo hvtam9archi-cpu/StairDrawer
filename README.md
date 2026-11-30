@@ -1,6 +1,6 @@
 # StairDrawer
 
-Plugin AutoCAD để vẽ mặt bằng, mặt cắt và trích chi tiết cầu thang thẳng, chữ L, chữ U. Giao diện WPF có preview, thông số cấu tạo, lan can và vết cắt A–A có thể điều chỉnh.
+Plugin AutoCAD để vẽ mặt bằng, mặt cắt và trích chi tiết cầu thang thẳng, chữ L, chữ U; bổ sung đường dốc tiếp cận thẳng, chữ L/U hoặc theo đường dẫn. Giao diện WPF có preview, thông số cấu tạo, lan can và vết cắt A–A có thể điều chỉnh cho cầu thang.
 
 ![Preview mặt cắt thang chữ U và lan can kính](docs/images/stair-section-preview.png)
 
@@ -12,10 +12,26 @@ Sau khi nạp plugin, mở **TH Tools → Cầu thang** trên ribbon hoặc nh�
 | --- | --- | --- | --- |
 | ![Vẽ thang](docs/images/draw-stair.png) | **Vẽ thang** | `STAIRDRAW` | Mở giao diện vẽ mặt bằng hoặc mặt cắt. |
 | ![Trích chi tiết](docs/images/extract-detail.png) | **Trích chi tiết** | `STAIRDETAIL` | Tự trích cả bậc thang và mũi bậc từ mặt cắt đã có. |
+| — | **Đường dốc** | `RAMPDRAW` | Vẽ đường dốc tiếp cận thẳng, chữ L, chữ U hoặc theo đường dẫn. |
 
 Ribbon dùng chung tab **TH Tools** với TPL (`TH_TOOLS_TAB`). StairDrawer tạo panel riêng **Cầu thang**, giữ nguyên panel của TPL, tự bổ sung lại khi đổi workspace và tránh tạo trùng nút. Có thể dùng StairDrawer độc lập khi chưa cài TPL. Icon vector có kích thước 16/32 px và nằm sẵn trong DLL.
 
 ## Chức năng
+
+### Đường dốc tiếp cận
+
+Chạy `RAMPDRAW` hoặc chọn **TH Tools → Cầu thang → Đường dốc**. Chọn **Thẳng**, **Chữ L**, **Chữ U** hoặc **Theo đường dẫn**; nhập chênh cao, độ dốc `1:N`, bề rộng thông thủy, chiều dài chiếu nghỉ, khe hai vế chữ U và chiều dày bản. Mặc định: chênh cao **600 mm**, dốc **1:12**, rộng **1500 mm**, chiếu nghỉ **1500 mm**, khe **200 mm**, bản **150 mm**.
+
+- Mỗi lần chạy lệnh chỉ vẽ **một loại**: chọn **Mặt bằng** hoặc **Mặt cắt triển khai**. Preview tự chuyển theo loại đã chọn; lệnh ghi nhớ lựa chọn cho lần vẽ tiếp theo. Mặt cắt là **triển khai dọc theo tuyến**, gồm cả quãng đi qua chiếu nghỉ; không phải hình chiếu đứng chữ L/U.
+- Dốc thẳng đi theo một trục, có chiếu đầu/cuối; tự thêm chiếu nghỉ dọc trục khi phần dốc vượt **9000 mm**.
+- Chữ L/U có hai vế chính cùng chênh cao. Mỗi phần dốc dài quá **9000 mm** được chia thêm bằng chiếu nghỉ phẳng; tổng chiều dài phần dốc vẫn bằng chênh cao nhân mẫu số độ dốc.
+- Mặt bằng có mũi tên đi lên, độ dốc, cao độ chiếu nghỉ và dim bề rộng thông thủy/chiều dài vế. Mặt cắt có bản BTCT hatch `M_BTCT`, dim thật cho từng đoạn, chiều dài tổng, chênh cao và tay vịn.
+- Tay vịn hai bên, đường kính thể hiện **50 mm**, hai cao độ **700/900 mm**, kéo dài hai đầu **300 mm**; mặt cắt có gờ **100 mm** và trụ minh họa cách không quá **1200 mm** theo phương ngang.
+- Kích thước giới hạn và tay vịn tham khảo mục 2.2.3–2.2.4 của [QCVN 10:2024/BXD](https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/8/42501/51309-1-2024947-94806-2024-tt-bxd.pdf). Bản vẽ là hình học bố trí và mặt cắt minh họa; cấu tạo liên kết, kết cấu chịu lực, bề mặt chống trượt và không gian tiếp cận xung quanh cần thiết kế theo công trình.
+
+Với **Theo đường dẫn**, vẽ sẵn `LINE` hoặc **lightweight polyline hở từ 2–64 đỉnh**, chỉ gồm đoạn thẳng và nằm trên mặt phẳng song song **WCS XY**. Sau khi bấm **Vẽ đường dốc**, chọn tuyến: **đầu LINE/đỉnh đầu polyline là chân dốc**, đầu cuối là đỉnh dốc; dùng `REVERSE` trước khi chọn nếu cần đổi chiều. Đường dẫn gốc được giữ nguyên. Các góc tuyến được dành chỗ cho chiếu nghỉ, hai đầu có chiếu vào/ra và đoạn dài được chia thêm chiếu nghỉ; độ dốc thực tính từ phần chiều dài còn lại, có thể thoải hơn `1:N` đã nhập. Nếu tuyến quá ngắn, có cung tròn, góc đổi hướng quá 135° hoặc các phần dốc/chiếu nghỉ chồng nhau, công cụ báo lỗi trước khi vẽ. Preview ở chế độ này là mẫu chữ L; tuyến thực được tính sau bước chọn trong AutoCAD.
+
+Mặt bằng theo tuyến được đặt đúng WCS XY và cao độ Z của tuyến. Với mẫu thẳng/L/U, chọn điểm chèn/hướng của loại bản vẽ đã chọn; mặt cắt theo tuyến cũng yêu cầu điểm chèn/hướng. Lệnh chỉ hỏi vị trí của hình đang vẽ. Esc ở bất kỳ bước chọn nào sẽ hủy toàn bộ lần vẽ; hình được ghi trong **một transaction**, một lần Undo của command. Chế độ command modal chạy trên main thread; không dùng transaction khi đang hiện cửa sổ hoặc chờ chọn điểm. Build kiểm tra dùng `-p:DeployAutoCADBundle=false` để giữ nguyên bundle đã cài.
 
 ### Mặt bằng
 
@@ -31,8 +47,10 @@ Ribbon dùng chung tab **TH Tools** với TPL (`TH_TOOLS_TAB`). StairDrawer tạ
 - Thể hiện phần bị cắt và phần nhìn thấy theo vết A–A; vế quay 90° của thang chữ L được chiếu đứng theo hướng nhìn.
 - Thang chữ U giữ vế trên quay ngược, chồng hình như mặt cắt chữ U; thể hiện các bậc giữa, bậc chéo, cạnh bậc và chiều dày đá.
 - Hai đường tim trục thể hiện cốt sàn dưới, sàn trên và chiều cao tầng.
+- Preview và bản vẽ dùng chung dim chiều cao tầng, cao độ từng vế, chiều dài tổng/vế/chiếu nghỉ, một cặp bề rộng–chiều cao bậc và chiều cao lan can khi có. Trong DWG, đây là đối tượng DIM thật, dùng kiểu dim tương tự Callout; cốt `±0.000` và cốt tầng trên cũng được vẽ.
 - Đầu bản thang bắt đầu tại chân thang, không thêm đoạn sàn ngang phía dưới.
 - Lan can sắt hoặc kính; tay vịn rộng 50 mm, trụ tại chiếu nghỉ/vế giữa rộng 20 mm.
+- Kính được cắt tại cốt sàn hoàn thiện `±0.000`. Với sập âm sàn, profile đi theo đường hoàn thiện; phần kính nhìn thấy bắt đầu phía trên miệng sập, không vẽ chồng phần ngàm chìm vào kính.
 
 ### Liên kết lan can kính
 
@@ -94,7 +112,13 @@ Vị trí trích, bán kính, chiều dày đá, dim, ghi chú và số chi ti�
 
 ![Tự trích chi tiết bậc thang và mũi bậc](docs/images/automatic-stair-details.png)
 
-Tỷ lệ nguồn lấy từ `DIMSCALE` trong khoảng 10–1000, mặc định **1:50** khi không có giá trị phù hợp. Ví dụ, nguồn **1:50** được phóng **5 lần** cho chi tiết **1:10** và **10 lần** cho mũi bậc **1:5**; dim luôn ghi kích thước đo trên nguồn. Hình được xoay về phương ngang và ẩn lan can để đọc cấu tạo.
+Trước khi chốt dim, text và ký hiệu, công cụ thử khung **A3 ngang 420×297** phóng theo hệ số **5, 10, 15, 20, …, 1000**. Chọn hệ số nhỏ nhất chứa được toàn bộ mặt cắt, hai chi tiết, dim, ghi chú và ký hiệu theo cả chiều rộng lẫn chiều cao. Với bố cục cột bên phải đang dùng, khung này có diện tích thừa nhỏ nhất trong các hệ số được thử; khung chỉ dùng để tính toán, không vẽ thêm hình chữ nhật. Bố cục thử không vừa được rollback, không để lại đối tượng. Không lấy tỷ lệ từ `DIMSCALE` và không thay đổi biến này.
+
+Với hệ số được chọn là **N**, dim dùng `Dimscale=N`, chữ dim và ghi chú cao **2×N**, tiêu đề cao **4×N**; ký hiệu trích có bán kính **6×N**, chữ số cao **2,5×N**, tương tự Callout. Dim dùng Arial, tick kiến trúc, khoảng hở chữ 0,6, nét gióng cố định 6 và một chữ số thập phân, bỏ số 0 thừa. Dimstyle có tên riêng `STAIR-DETAIL-CALLOUT-N` để giữ nguyên các dimstyle cũ.
+
+Hai chi tiết vẫn trình bày **1:10** và **1:5**. Ví dụ, chọn **N=50** thì hình bậc phóng **5 lần**, mũi bậc phóng **10 lần**; dim luôn ghi kích thước đo trên nguồn. Hình được xoay về phương ngang và ẩn lan can để đọc cấu tạo. Command line báo tỷ lệ A3 và chiều cao chữ sau khi trích.
+
+Nếu bố cục cột không vừa A3 ở các tỷ lệ được thử, công cụ báo lỗi và rollback toàn bộ lần trích. Trường hợp này có thể xảy ra khi mặt cắt bị phóng quá lớn: kích thước trên giấy của chi tiết 1:10/1:5 đã vượt khung, nên tăng hệ số A3 không giải quyết được.
 
 Kết quả gồm block có XClip tròn, viền nét đứt, ký hiệu tại nguồn, số/tên chi tiết, tỷ lệ, dim và ghi chú. Dim lấy từ hình học thực tế, không cố định ở 250 mm. Ghi chú chỉ được tạo khi tìm thấy vật liệu tương ứng trong vùng trích.
 
@@ -172,6 +196,7 @@ Chọn **Debug | x64**, nhấn **F5**. Build sinh `start.scr` để nạp DLL De
 | `ABC_A_Netcat` | Ký hiệu cắt bậc. |
 | `ABC_A_Anotation`, `ABC_A_Text` | Chỉ hướng và số bậc. |
 | `STAIR-SECTION-TRACE`, `STAIR-SECTION-MARK` | Vết cắt A–A và ký hiệu. |
+| `STAIR-SECTION-DIM`, `STAIR-SECTION-LEVEL` | Dim mặt cắt và cốt tầng, không sao chép vào hình trích chi tiết. |
 | `STAIR-CONCRETE`, `STAIR-BRICK`, `STAIR-FINISH` | Kết cấu, gạch xây và hoàn thiện. |
 | `STAIR-RAILING`, `STAIR-RAILING-GLASS` | Khung lan can và kính. |
 | `STAIR-DETAIL-*` | Viền trích, dim, ghi chú và đường tim của chi tiết. |
@@ -184,7 +209,13 @@ Chạy kiểm tra hình học không cần mở AutoCAD:
 dotnet run --project .\tests\StairDrawer.GeometryChecks\StairDrawer.GeometryChecks.csproj -c Release
 ```
 
-Bộ kiểm tra gồm 144 trường hợp mặt bằng/mặt cắt và lan can, cùng 384 trường hợp nhận diện vùng trích tự động khi thay đổi loại thang, chiều dày đá, bề rộng bậc, góc xoay, tỷ lệ và hướng lật.
+Bộ kiểm tra gồm 144 trường hợp mặt bằng/mặt cắt và lan can, 384 trường hợp nhận diện vùng trích tự động, cùng 216 trường hợp kính–cốt sàn–dim mặt cắt (trong đó kiểm tra riêng 54 profile sập âm nhìn thấy). Các ca thay đổi loại thang, chiều dày đá, bề rộng bậc, góc xoay, tỷ lệ và hướng lật.
+
+Render preview WPF từ cùng XAML và hình học, không cần mở AutoCAD:
+
+```powershell
+dotnet run --project .\tests\Preview\StairDrawer.PreviewChecks.csproj -c Release -p:Platform=x64 -- .\artifacts\section-preview
+```
 
 - `Commands/`: lệnh `STAIRDRAW`, `STAIRDETAIL` và luồng tương tác.
 - `Initialization/`: khởi tạo plugin, ribbon TH Tools và icon vector.

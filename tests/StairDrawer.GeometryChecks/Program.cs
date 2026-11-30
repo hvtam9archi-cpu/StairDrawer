@@ -13,6 +13,9 @@ internal static class Program
 
     private static void Run()
     {
+        RampChecks.Run();
+        SheetLayoutChecks.Run();
+        SectionChecks.Run();
         AutomaticDetailChecks.Run();
         var options = new[] { new GlassRailingOptions(),
             new GlassRailingOptions(GlassRailingType.Frameless, GlassMountType.SinglePad),

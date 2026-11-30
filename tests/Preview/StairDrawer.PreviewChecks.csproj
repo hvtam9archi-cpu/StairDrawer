@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Geometry\*.cs" Link="Geometry\%(Filename)%(Extension)" />
+    <Compile Include="..\..\Models\*.cs" Link="Models\%(Filename)%(Extension)" />
+    <Compile Include="..\..\UI\StairConfigurationWindow.xaml.cs" Link="UI\StairConfigurationWindow.xaml.cs" />
+    <Compile Include="..\..\UI\RampConfigurationWindow.xaml.cs" Link="UI\RampConfigurationWindow.xaml.cs" />
+    <Compile Include="..\..\UI\RampPreview.cs" Link="UI\RampPreview.cs" />
+    <Page Include="..\..\UI\RampConfigurationWindow.xaml" Link="UI\RampConfigurationWindow.xaml" />
+    <Page Include="..\..\UI\StairConfigurationWindow.xaml" Link="UI\StairConfigurationWindow.xaml" />
+  </ItemGroup>
+</Project>

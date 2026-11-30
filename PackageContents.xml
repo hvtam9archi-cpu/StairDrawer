@@ -3,7 +3,7 @@
                     AutodeskProduct="AutoCAD"
                     ProductType="Application"
                     Name="StairDrawer"
-                    Description="Ve mat bang va mat cat cau thang"
+                    Description="Ve cau thang va duong doc tiep can"
                     AppVersion="1.0.0"
                     ProductCode="{9A15060B-EA31-43EF-9A22-E71755ECD084}">
   <CompanyDetails Name="StairDrawer" />
@@ -12,7 +12,7 @@
     <ComponentEntry AppName="StairDrawer"
                     Version="1.0.0"
                     ModuleName="./Contents/Windows/StairDrawer.dll"
-                    AppDescription="Ve mat bang va mat cat cau thang"
+                    AppDescription="Ve cau thang va duong doc tiep can"
                     LoadOnAutoCADStartup="True"
                     LoadOnCommandInvocation="True" />
   </Components>

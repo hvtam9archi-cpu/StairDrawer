@@ -12,7 +12,7 @@ namespace StairDrawer.Models
         {
             if (!NumericValidation.IsFinite(radius) || radius < 20 || radius > 5000) throw new ArgumentOutOfRangeException(nameof(radius));
             if (!NumericValidation.IsFinite(sourceScale) || sourceScale < 1 || sourceScale > 1000) throw new ArgumentOutOfRangeException(nameof(sourceScale));
-            if (!NumericValidation.IsFinite(detailScale) || detailScale < 1 || detailScale > sourceScale) throw new ArgumentOutOfRangeException(nameof(detailScale));
+            if (!NumericValidation.IsFinite(detailScale) || detailScale < 1 || detailScale > 1000) throw new ArgumentOutOfRangeException(nameof(detailScale));
             if (string.IsNullOrWhiteSpace(number) || number.Trim().Length > 8) throw new ArgumentException("Nhập số chi tiết (tối đa 8 ký tự).", nameof(number));
             if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 100) throw new ArgumentException("Nhập tên chi tiết (tối đa 100 ký tự).", nameof(title));
             Radius = radius; SourceScale = sourceScale; DetailScale = detailScale;

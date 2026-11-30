@@ -30,6 +30,7 @@ namespace StairDrawer.Geometry
         {
             DrawingModel drawing = CreateCore(parameters);
             NormalizeConnectedRailing(drawing);
+            AddSectionDimensions(drawing, parameters);
             return drawing;
         }
 

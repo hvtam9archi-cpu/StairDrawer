@@ -14,12 +14,16 @@ namespace StairDrawer.Services
     {
         public IReadOnlyList<StairDetailResult> Details { get; set; }
         public Extents3d Bounds { get; set; }
+        public int SheetScale { get; set; }
     }
 
     internal sealed partial class StairDetailService
     {
         public StairAutomaticDetailResult CreateAutomatic(Database database, ObjectId sourceId)
         {
+            if (database == null) throw new ArgumentNullException(nameof(database));
+            if (sourceId.IsNull || !sourceId.IsValid || sourceId.IsErased || sourceId.Database != database)
+                throw new ArgumentException("Chọn mặt cắt hợp lệ thuộc bản vẽ hiện tại.", nameof(sourceId));
             // Both details, their source symbols and their groups commit as a single operation.
             using (Transaction tx = database.TransactionManager.StartTransaction())
             {
@@ -41,8 +45,6 @@ namespace StairDrawer.Services
                 double slab = AutomaticSlabThickness(tx, source, pieces, treads[treads.Count / 2]);
                 StairAutomaticDetailSelection selection = StairAutomaticDetailGeometry.Select(treads, slab);
                 double elevation = pieces.First(p => p.Layer == StairLayers.Finish && p.Closed && TryTread(p, out StairDetailTread tread)).Points[0].Z;
-                double paper = NumericValidation.IsFinite(database.Dimscale) && database.Dimscale >= 10 && database.Dimscale <= 1000
-                    ? database.Dimscale : 50;
                 Extents3d sourceBounds = source.GeometricExtents;
                 var space = (BlockTableRecord)tx.GetObject(source.OwnerId, OpenMode.ForRead);
                 var occupied = new List<Extents3d>();
@@ -50,53 +52,81 @@ namespace StairDrawer.Services
                     if (tx.GetObject(id, OpenMode.ForRead) is Entity entity && entity.Visible
                         && AutomaticEntityBounds(tx, entity, out Extents3d bounds)) occupied.Add(bounds);
 
-                int number = int.Parse(NextNumber(database), CultureInfo.InvariantCulture);
+                int number = int.Parse(NextNumber(database, tx), CultureInfo.InvariantCulture);
                 string thickness = selection.StoneThickness.ToString("0.##", CultureInfo.InvariantCulture);
                 string treadNote = "ĐÁ ỐP MẶT BẬC DÀY " + thickness + " MM";
                 string riserNote = "ĐÁ ỐP CỔ BẬC DÀY " + thickness + " MM";
-                var treadOptions = new StairDetailOptions(selection.TreadRadius, paper, 10, number.ToString("00", CultureInfo.InvariantCulture),
-                    "CHI TIẾT BẬC THANG", true, true, true, true, false, "", treadNote, riserNote)
-                    .WithGeometry(selection.FrameAngle, selection.StoneThickness);
-                var noseOptions = new StairDetailOptions(selection.NosingRadius, paper, 5, (number + 1).ToString("00", CultureInfo.InvariantCulture),
-                    "CHI TIẾT MŨI BẬC", false, true, true, true, false, "", treadNote, riserNote, "", "")
-                    .WithGeometry(selection.FrameAngle, selection.StoneThickness);
-                double column = sourceBounds.MaxPoint.X + paper * 30;
-                Point3d center = new Point3d(selection.TreadCenter.X, selection.TreadCenter.Y, elevation);
-                Point3d noseCenter = new Point3d(selection.NosingCenter.X, selection.NosingCenter.Y, elevation);
-                double radius = treadOptions.Radius * treadOptions.Magnification;
-                var treadDetail = Create(database, sourceId, treadOptions, center,
-                    new Point3d(column + radius, sourceBounds.MaxPoint.Y - radius - paper * 8, elevation));
-                if (treadDetail.DimensionCount < 2) throw new ArgumentException("Chưa nhận diện đủ các mặt bậc để tự ghi kích thước thực.");
-                var noseDetail = Create(database, sourceId, noseOptions, noseCenter,
-                    new Point3d(column + noseOptions.Radius * noseOptions.Magnification, sourceBounds.MinPoint.Y, elevation));
-                Extents3d treadBounds = AutomaticDetailBounds(tx, treadDetail);
-                Extents3d noseBounds = AutomaticDetailBounds(tx, noseDetail);
-                Vector3d treadMove = new Vector3d(column - treadBounds.MinPoint.X, sourceBounds.MaxPoint.Y - treadBounds.MaxPoint.Y, 0);
-                treadBounds.TransformBy(Matrix3d.Displacement(treadMove));
-                Vector3d noseMove = new Vector3d(column - noseBounds.MinPoint.X, treadBounds.MinPoint.Y - paper * 8 - noseBounds.MaxPoint.Y, 0);
-                noseBounds.TransformBy(Matrix3d.Displacement(noseMove));
-                var batch = treadBounds; batch.AddExtents(noseBounds);
-                double shift = 0;
-                // Advance the entire column past existing geometry; preserve the stacked layout.
-                for (int attempt = 0; attempt <= occupied.Count; attempt++)
+                int minimum = StairSheetLayout.MinimumScale(sourceBounds.MaxPoint.X - sourceBounds.MinPoint.X,
+                    sourceBounds.MaxPoint.Y - sourceBounds.MinPoint.Y);
+                for (int paper = minimum; paper <= StairSheetLayout.MaximumScale; paper += StairSheetLayout.ScaleStep)
                 {
-                    var hits = occupied.Where(b => AutomaticOverlaps(batch, b, paper * 4)).ToArray();
-                    if (hits.Length == 0) break;
-                    double move = hits.Max(b => b.MaxPoint.X) + paper * 12 - batch.MinPoint.X;
-                    if (move <= 0) throw new InvalidOperationException("Không tìm được khoảng trống để bố trí chi tiết.");
-                    batch.TransformBy(Matrix3d.Displacement(Vector3d.XAxis * move)); shift += move;
+                    // Aborted trials leave no snapshots, symbols, styles or groups in the drawing.
+                    // Measure actual text and dimension blocks, rather than assuming a text width.
+                    using (Transaction candidate = database.TransactionManager.StartTransaction())
+                    {
+                        StairAutomaticDetailResult result = CreateAutomaticLayout(database, candidate, sourceId,
+                            sourceBounds, occupied, selection, elevation, number, treadNote, riserNote, paper);
+                        Extents3d bounds = result.Bounds;
+                        if (!StairSheetLayout.Fits(bounds.MaxPoint.X - bounds.MinPoint.X,
+                            bounds.MaxPoint.Y - bounds.MinPoint.Y, paper)) continue;
+                        AddAutomaticGroup(database, candidate, result.Details[0], "Chi tiết bậc thang " + number.ToString("00", CultureInfo.InvariantCulture));
+                        AddAutomaticGroup(database, candidate, result.Details[1], "Chi tiết mũi bậc " + (number + 1).ToString("00", CultureInfo.InvariantCulture));
+                        candidate.Commit();
+                        tx.Commit();
+                        return result;
+                    }
                 }
-                MoveAutomaticDetail(tx, treadDetail, treadMove + Vector3d.XAxis * shift);
-                MoveAutomaticDetail(tx, noseDetail, noseMove + Vector3d.XAxis * shift);
-                AddAutomaticGroup(database, tx, treadDetail, "Chi tiết bậc thang " + treadOptions.Number);
-                AddAutomaticGroup(database, tx, noseDetail, "Chi tiết mũi bậc " + noseOptions.Number);
-                Extents3d overall = batch; overall.AddExtents(sourceBounds);
-                foreach (ObjectId id in treadDetail.SourceEntityIds.Concat(noseDetail.SourceEntityIds))
-                    if (AutomaticEntityBounds(tx, (Entity)tx.GetObject(id, OpenMode.ForRead), out Extents3d bounds)) overall.AddExtents(bounds);
-                var result = new StairAutomaticDetailResult { Details = new[] { treadDetail, noseDetail }, Bounds = overall };
-                tx.Commit();
-                return result;
+                throw new InvalidOperationException("Mặt cắt và các chi tiết 1:10/1:5 không vừa khung A3 ngang đến tỷ lệ 1:1000. Kiểm tra kích thước và đơn vị của mặt cắt.");
             }
+        }
+
+        private StairAutomaticDetailResult CreateAutomaticLayout(Database database, Transaction tx, ObjectId sourceId,
+            Extents3d sourceBounds, IReadOnlyList<Extents3d> occupied, StairAutomaticDetailSelection selection,
+            double elevation, int number, string treadNote, string riserNote, int paper)
+        {
+            var treadOptions = new StairDetailOptions(selection.TreadRadius, paper, 10, number.ToString("00", CultureInfo.InvariantCulture),
+                "CHI TIẾT BẬC THANG", true, true, true, true, false, "", treadNote, riserNote)
+                .WithGeometry(selection.FrameAngle, selection.StoneThickness);
+            var noseOptions = new StairDetailOptions(selection.NosingRadius, paper, 5, (number + 1).ToString("00", CultureInfo.InvariantCulture),
+                "CHI TIẾT MŨI BẬC", false, true, true, true, false, "", treadNote, riserNote, "", "")
+                .WithGeometry(selection.FrameAngle, selection.StoneThickness);
+            double column = sourceBounds.MaxPoint.X + paper * 30;
+            Point3d center = new Point3d(selection.TreadCenter.X, selection.TreadCenter.Y, elevation);
+            Point3d noseCenter = new Point3d(selection.NosingCenter.X, selection.NosingCenter.Y, elevation);
+            double radius = treadOptions.Radius * treadOptions.Magnification;
+            var treadDetail = Create(database, tx, sourceId, treadOptions, center,
+                new Point3d(column + radius, sourceBounds.MaxPoint.Y - radius - paper * 8, elevation));
+            if (treadDetail.DimensionCount < 2) throw new ArgumentException("Chưa nhận diện đủ các mặt bậc để tự ghi kích thước thực.");
+            var noseDetail = Create(database, tx, sourceId, noseOptions, noseCenter,
+                new Point3d(column + noseOptions.Radius * noseOptions.Magnification, sourceBounds.MinPoint.Y, elevation));
+            Extents3d treadBounds = AutomaticDetailBounds(tx, treadDetail);
+            Extents3d noseBounds = AutomaticDetailBounds(tx, noseDetail);
+            Vector3d treadMove = new Vector3d(column - treadBounds.MinPoint.X, sourceBounds.MaxPoint.Y - treadBounds.MaxPoint.Y, 0);
+            treadBounds.TransformBy(Matrix3d.Displacement(treadMove));
+            Vector3d noseMove = new Vector3d(column - noseBounds.MinPoint.X, treadBounds.MinPoint.Y - paper * 8 - noseBounds.MaxPoint.Y, 0);
+            noseBounds.TransformBy(Matrix3d.Displacement(noseMove));
+            var batch = treadBounds; batch.AddExtents(noseBounds);
+            double shift = 0;
+            // Advance the entire column past existing geometry; preserve the stacked layout.
+            for (int attempt = 0; attempt <= occupied.Count; attempt++)
+            {
+                var hits = occupied.Where(b => AutomaticOverlaps(batch, b, paper * 4)).ToArray();
+                if (hits.Length == 0) break;
+                double move = hits.Max(b => b.MaxPoint.X) + paper * 12 - batch.MinPoint.X;
+                if (move <= 0) throw new InvalidOperationException("Không tìm được khoảng trống để bố trí chi tiết.");
+                batch.TransformBy(Matrix3d.Displacement(Vector3d.XAxis * move)); shift += move;
+            }
+            MoveAutomaticDetail(tx, treadDetail, treadMove + Vector3d.XAxis * shift);
+            MoveAutomaticDetail(tx, noseDetail, noseMove + Vector3d.XAxis * shift);
+            Extents3d overall = batch; overall.AddExtents(sourceBounds);
+            foreach (ObjectId id in treadDetail.SourceEntityIds.Concat(noseDetail.SourceEntityIds))
+            {
+                if (!AutomaticEntityBounds(tx, (Entity)tx.GetObject(id, OpenMode.ForRead), out Extents3d bounds))
+                    throw new InvalidOperationException("Không đo được khung bao ký hiệu trích để chọn tỷ lệ A3.");
+                overall.AddExtents(bounds);
+            }
+            return new StairAutomaticDetailResult
+                { Details = new[] { treadDetail, noseDetail }, Bounds = overall, SheetScale = paper };
         }
 
         private static double AutomaticSlabThickness(Transaction tx, BlockReference source, IReadOnlyList<Piece> pieces, StairDetailTread tread)
@@ -141,7 +171,8 @@ namespace StairDrawer.Services
             {
                 var entity = (Entity)tx.GetObject(id, OpenMode.ForRead);
                 if (entity is Dimension dim) { if (!dim.IsWriteEnabled) dim.UpgradeOpen(); dim.RecomputeDimensionBlock(true); }
-                if (!AutomaticEntityBounds(tx, entity, out Extents3d part)) continue;
+                if (!AutomaticEntityBounds(tx, entity, out Extents3d part))
+                    throw new InvalidOperationException("Không đo được khung bao dim hoặc chú thích để chọn tỷ lệ A3.");
                 if (bounds.HasValue) { var combined = bounds.Value; combined.AddExtents(part); bounds = combined; }
                 else bounds = part;
             }
@@ -173,7 +204,13 @@ namespace StairDrawer.Services
                 bounds = entity.GeometricExtents;
                 return true;
             }
-            catch (Autodesk.AutoCAD.Runtime.Exception) { bounds = default; return false; }
+            catch (Autodesk.AutoCAD.Runtime.Exception error)
+            {
+                System.Diagnostics.Trace.TraceWarning("STAIRDETAIL: cannot measure {0} ({1}): {2}",
+                    entity.GetType().Name, entity.ObjectId, error);
+                bounds = default;
+                return false;
+            }
         }
 
         private static bool AutomaticOverlaps(Extents3d a, Extents3d b, double gap) =>

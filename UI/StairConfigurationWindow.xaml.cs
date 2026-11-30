@@ -559,11 +559,7 @@ namespace StairDrawer.UI
             PreviewTransform transform = _draggingSectionCut && drawingMode == StairDrawingMode.Plan
                 ? _planPreviewTransform
                 : CreatePreviewTransform(drawing, drawingMode, values);
-            if (drawingMode == StairDrawingMode.Section)
-            {
-                DrawSectionFloorLevels(values, transform);
-            }
-            else
+            if (drawingMode == StairDrawingMode.Plan)
             {
                 _planPreviewCut = cut;
                 _planPreviewTransform = transform;
@@ -698,6 +694,13 @@ namespace StairDrawer.UI
             {
                 ExpandBounds(text.Position, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
             }
+            foreach (DimensionPrimitive dimension in drawing.Dimensions)
+            {
+                ExpandBounds(dimension.Start, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
+                ExpandBounds(dimension.End, ref minimumX, ref minimumY, ref maximumX, ref maximumY);
+                ExpandBounds(dimension.TextPosition - new Point2(3 * dimension.Scale, 2 * dimension.Scale), ref minimumX, ref minimumY, ref maximumX, ref maximumY);
+                ExpandBounds(dimension.TextPosition + new Point2(3 * dimension.Scale, 2 * dimension.Scale), ref minimumX, ref minimumY, ref maximumX, ref maximumY);
+            }
 
             if (double.IsInfinity(minimumX))
             {
@@ -745,7 +748,7 @@ namespace StairDrawer.UI
                     GetPreviewBrush(line.LayerName),
                     GetPreviewStrokeThickness(line.LayerName),
                     line.LayerName == StairLayers.PlanHidden);
-                if (line.LayerName == StairLayers.SectionTrace)
+                if (line.LayerName == StairLayers.SectionTrace || line.LayerName == StairLayers.SectionLevel)
                 {
                     shape.StrokeDashArray = new DoubleCollection { 11.0, 4.0, 1.0, 4.0 };
                 }
@@ -780,7 +783,7 @@ namespace StairDrawer.UI
                 {
                     Text = text.Text,
                     Foreground = GetPreviewBrush(text.LayerName),
-                    FontSize = Math.Max(3.0, Math.Min(16.0, text.Height * transform.Scale)),
+                    FontSize = Math.Max(text.LayerName == StairLayers.SectionLevel ? 9.0 : 3.0, Math.Min(16.0, text.Height * transform.Scale)),
                     RenderTransform = new RotateTransform(-text.Rotation * 180.0 / Math.PI),
                     RenderTransformOrigin = new Point(0.5, 0.5)
                 };
@@ -788,6 +791,36 @@ namespace StairDrawer.UI
                 Canvas.SetLeft(label, position.X - (label.DesiredSize.Width * 0.5));
                 Canvas.SetTop(label, position.Y - (label.DesiredSize.Height * 0.5));
                 PreviewGeometryCanvas.Children.Add(label);
+            }
+            RenderSectionDimensions(drawing, transform);
+        }
+
+        private void RenderSectionDimensions(DrawingModel drawing, PreviewTransform transform)
+        {
+            foreach (DimensionPrimitive dimension in drawing.Dimensions)
+            {
+                Point a = transform.ToScreen(dimension.Start), b = transform.ToScreen(dimension.End);
+                AddLine(a.X, a.Y, b.X, b.Y, PreviewPrimaryBrush, 1.0);
+                Vector tick = new Vector(Math.Cos(dimension.Rotation) - Math.Sin(dimension.Rotation),
+                    -Math.Sin(dimension.Rotation) - Math.Cos(dimension.Rotation));
+                tick *= Math.Max(2.5, dimension.Scale * transform.Scale * .5);
+                foreach (var endpoint in new[] { Tuple.Create(a, dimension.First), Tuple.Create(b, dimension.Second) })
+                {
+                    Point reference = transform.ToScreen(endpoint.Item2);
+                    Vector outward = endpoint.Item1 - reference;
+                    if (outward.Length > 1e-6)
+                    {
+                        outward.Normalize();
+                        Point start = endpoint.Item1 - outward * (6 * dimension.Scale * transform.Scale);
+                        Point end = endpoint.Item1 + outward * (dimension.Scale * transform.Scale);
+                        AddLine(start.X, start.Y, end.X, end.Y, PreviewHiddenBrush, 1.0);
+                    }
+                    Point at = endpoint.Item1;
+                    AddLine(at.X - tick.X, at.Y - tick.Y, at.X + tick.X, at.Y + tick.Y, PreviewPrimaryBrush, 1.0);
+                }
+                DrawPreviewLabel(transform.ToScreen(dimension.TextPosition),
+                    dimension.Measurement.ToString("0.#", CultureInfo.CurrentCulture), transform,
+                    Math.Abs(Math.Sin(dimension.Rotation)) > .5);
             }
         }
 
@@ -1057,39 +1090,6 @@ namespace StairDrawer.UI
             DrawMeasuredPreviewDimension(start, end, new Vector(0.0, offset), FormatDimension(endX - startX), transform);
         }
 
-        private void DrawSectionFloorLevels(PreviewValues values, PreviewTransform transform)
-        {
-            double bottom = values.FinishThickness;
-            double top = bottom + values.FloorHeight;
-            double left = transform.ToScreen(new Point2(transform.MinimumX, bottom)).X;
-            double right = transform.ToScreen(new Point2(transform.MaximumX, bottom)).X;
-            double axisStart = Math.Max(6.0, left - 67.0);
-            double axisEnd = right + 13.0;
-            double bottomY = transform.ToScreen(new Point2(0.0, bottom)).Y;
-            double topY = transform.ToScreen(new Point2(0.0, top)).Y;
-            DrawFloorAxis(axisStart, axisEnd, bottomY, "±0.000", transform);
-            DrawFloorAxis(
-                axisStart, axisEnd, topY,
-                "+" + (values.FloorHeight / 1000.0).ToString("0.000", CultureInfo.InvariantCulture), transform);
-            DrawMeasuredPreviewDimension(
-                new Point(axisEnd, bottomY), new Point(axisEnd, topY),
-                new Vector(23.0, 0.0), FormatDimension(values.FloorHeight), transform, verticalText: true);
-        }
-
-        private void DrawFloorAxis(double startX, double endX, double y, string level, PreviewTransform transform)
-        {
-            PreviewGeometryCanvas.Children.Add(new Line
-            {
-                X1 = startX, Y1 = y, X2 = endX, Y2 = y,
-                Stroke = PreviewHiddenBrush, StrokeThickness = 1.0,
-                StrokeDashArray = new DoubleCollection { 11.0, 4.0, 1.0, 4.0 }
-            });
-            AddPolyline(
-                new[] { new Point(startX + 5.0, y - 6.0), new Point(startX + 11.0, y), new Point(startX + 17.0, y - 6.0) },
-                PreviewHiddenBrush, 1.0);
-            DrawPreviewLabel(new Point(startX + 42.0, y - 10.0), level, transform);
-        }
-
         private void DrawMeasuredPreviewDimension(
             Point first, Point second, Vector offset, string text, PreviewTransform transform, bool verticalText = false)
         {
@@ -1163,6 +1163,8 @@ namespace StairDrawer.UI
 
         private static Brush GetPreviewBrush(string layerName)
         {
+            if (layerName == StairLayers.SectionLevel) return PreviewHiddenBrush;
+            if (layerName == StairLayers.SectionDimension) return PreviewPrimaryBrush;
             if (layerName == StairLayers.SectionTrace || layerName == StairLayers.SectionTraceMark)
             {
                 return PreviewSectionTraceBrush;
@@ -1748,10 +1750,10 @@ namespace StairDrawer.UI
                 _maximumY = maximumY;
                 double worldWidth = Math.Max(1.0, maximumX - minimumX);
                 double worldHeight = Math.Max(1.0, maximumY - minimumY);
-                double left = Math.Min(section ? 79.0 : 38.0, Width * 0.18);
-                double right = Math.Min(53.0, Width * 0.16);
-                double top = Math.Min(36.0, Height * 0.12);
-                double bottom = Math.Min(section ? 36.0 : 59.0, Height * 0.22);
+                double left = Math.Min(section ? 18.0 : 38.0, Width * 0.18);
+                double right = Math.Min(section ? 18.0 : 53.0, Width * 0.16);
+                double top = Math.Min(section ? 18.0 : 36.0, Height * 0.12);
+                double bottom = Math.Min(section ? 18.0 : 59.0, Height * 0.22);
                 Scale = Math.Min(
                     (Width - left - right) / worldWidth,
                     (Height - top - bottom) / worldHeight);

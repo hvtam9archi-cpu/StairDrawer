@@ -74,23 +74,26 @@ namespace StairDrawer.Services
         public static string NextNumber(Database database)
         {
             using (Transaction tx = database.TransactionManager.StartOpenCloseTransaction())
+                return NextNumber(database, tx);
+        }
+
+        private static string NextNumber(Database database, Transaction tx)
+        {
+            var space = (BlockTableRecord)tx.GetObject(database.CurrentSpaceId, OpenMode.ForRead);
+            int maximum = 0;
+            foreach (ObjectId id in space)
             {
-                var space = (BlockTableRecord)tx.GetObject(database.CurrentSpaceId, OpenMode.ForRead);
-                int maximum = 0;
-                foreach (ObjectId id in space)
+                if (!(tx.GetObject(id, OpenMode.ForRead) is BlockReference block) || block.ExtensionDictionary.IsNull) continue;
+                var dictionary = (DBDictionary)tx.GetObject(block.ExtensionDictionary, OpenMode.ForRead);
+                if (!dictionary.Contains(MetadataKey)) continue;
+                using (var data = ((Xrecord)tx.GetObject(dictionary.GetAt(MetadataKey), OpenMode.ForRead)).Data)
                 {
-                    if (!(tx.GetObject(id, OpenMode.ForRead) is BlockReference block) || block.ExtensionDictionary.IsNull) continue;
-                    var dictionary = (DBDictionary)tx.GetObject(block.ExtensionDictionary, OpenMode.ForRead);
-                    if (!dictionary.Contains(MetadataKey)) continue;
-                    using (var data = ((Xrecord)tx.GetObject(dictionary.GetAt(MetadataKey), OpenMode.ForRead)).Data)
-                    {
-                        TypedValue[] values = data?.AsArray();
-                        if (values != null && values.Length > 1 && int.TryParse(values[1].Value as string,
-                            NumberStyles.None, CultureInfo.InvariantCulture, out int number)) maximum = Math.Max(maximum, number);
-                    }
+                    TypedValue[] values = data?.AsArray();
+                    if (values != null && values.Length > 1 && int.TryParse(values[1].Value as string,
+                        NumberStyles.None, CultureInfo.InvariantCulture, out int number)) maximum = Math.Max(maximum, number);
                 }
-                return (maximum + 1).ToString("00", CultureInfo.InvariantCulture);
             }
+            return (maximum + 1).ToString("00", CultureInfo.InvariantCulture);
         }
 
         public static double StoneThickness(Database database, ObjectId sourceId)
@@ -123,123 +126,132 @@ namespace StairDrawer.Services
         public StairDetailResult Create(Database database, ObjectId sourceId, StairDetailOptions options,
             Point3d center, Point3d destination)
         {
-            if (options == null) throw new ArgumentNullException(nameof(options));
             using (Transaction tx = database.TransactionManager.StartTransaction())
             {
-                var source = tx.GetObject(sourceId, OpenMode.ForRead) as BlockReference;
-                if (source == null || source.IsErased) throw new ArgumentException("Chọn block mặt cắt thang hợp lệ.");
-                double sx = Vector3d.XAxis.TransformBy(source.BlockTransform).Length;
-                double sy = Vector3d.YAxis.TransformBy(source.BlockTransform).Length;
-                if (Math.Abs(sx - sy) > Math.Max(sx, sy) * 1e-8)
-                    throw new ArgumentException("Block nguồn cần có tỷ lệ X và Y bằng nhau để trích chi tiết đúng kích thước.");
-                if (Math.Abs(source.Normal.DotProduct(Vector3d.ZAxis)) < 1.0 - 1e-8)
-                    throw new ArgumentException("Chọn mặt cắt nằm trên mặt phẳng WCS XY.");
-
-                var sourceRecord = (BlockTableRecord)tx.GetObject(source.BlockTableRecord, OpenMode.ForRead);
-                var sourceIds = new ObjectIdCollection();
-                foreach (ObjectId id in sourceRecord)
-                {
-                    var entity = tx.GetObject(id, OpenMode.ForRead) as Entity;
-                    if (entity != null && (!options.HideRailing || !IsRailing(entity.Layer))) sourceIds.Add(id);
-                }
-                if (sourceIds.Count == 0) throw new ArgumentException("Block nguồn không có hình học để trích.");
-
-                var table = (BlockTable)tx.GetObject(database.BlockTableId, OpenMode.ForWrite);
-                var snapshot = new BlockTableRecord { Name = "STAIR_DETAIL_" + Guid.NewGuid().ToString("N") };
-                table.Add(snapshot); tx.AddNewlyCreatedDBObject(snapshot, true);
-                var pieces = new List<Piece>();
-                using (var mapping = new IdMapping())
-                {
-                    database.DeepCloneObjects(sourceIds, snapshot.ObjectId, mapping, false);
-                    foreach (ObjectId id in sourceIds)
-                    {
-                        IdPair pair = mapping.Lookup(id);
-                        if (!pair.IsCloned) continue;
-                        var clone = (Entity)tx.GetObject(pair.Value, OpenMode.ForWrite);
-                        clone.TransformBy(source.BlockTransform);
-                    }
-                }
-                var definitions = new Dictionary<ObjectId, ObjectId>();
-                foreach (ObjectId id in snapshot)
-                {
-                    if (tx.GetObject(id, OpenMode.ForRead) is BlockReference nested)
-                    {
-                        ObjectId definition = CloneDefinition(database, tx, nested.BlockTableRecord, definitions, options.HideRailing);
-                        nested.UpgradeOpen(); nested.BlockTableRecord = definition;
-                    }
-                }
-                foreach (ObjectId id in snapshot)
-                {
-                    var entity = (Entity)tx.GetObject(id, OpenMode.ForRead);
-                    if (entity is Hatch hatch) { hatch.UpgradeOpen(); hatch.EvaluateHatch(true); }
-                    CollectPieces(tx, entity, Matrix3d.Identity, pieces, 0);
-                }
-                if (!pieces.Any(p => p.Intersects(center, options.Radius)))
-                    throw new ArgumentException("Vùng trích không chạm hình học của thang. Chọn lại tâm trên bậc cần trích.");
-
-                EnsureLayer(database, tx, BoundaryLayer, 8, "DASHED", LineWeight.LineWeight018);
-                EnsureLayer(database, tx, AnnotationLayer, 7, "Continuous", LineWeight.LineWeight018);
-                EnsureLayer(database, tx, DimensionLayer, 8, "Continuous", LineWeight.LineWeight013);
-                EnsureLayer(database, tx, ReferenceLayer, 8, "CENTER", LineWeight.LineWeight013);
-                ObjectId textStyle = EnsureTextStyle(database, tx);
-                ObjectId dimStyle = EnsureDimStyle(database, tx, textStyle, options.SourceScale);
-                var space = (BlockTableRecord)tx.GetObject(source.OwnerId, OpenMode.ForWrite);
-                var before = new HashSet<ObjectId>(space.Cast<ObjectId>());
-
-                Vector3d sourceX = Vector3d.XAxis.TransformBy(source.BlockTransform).GetNormal();
-                double angle = Math.Atan2(sourceX.Y, sourceX.X);
-                if (!source.ExtensionDictionary.IsNull)
-                {
-                    var dictionary = (DBDictionary)tx.GetObject(source.ExtensionDictionary, OpenMode.ForRead);
-                    if (dictionary.Contains("STAIRDRAW_SOURCE_FRAME"))
-                        using (var frame = ((Xrecord)tx.GetObject(dictionary.GetAt("STAIRDRAW_SOURCE_FRAME"), OpenMode.ForRead)).Data)
-                            angle = (double)frame.AsArray()[0].Value;
-                }
-                angle = options.FrameAngle ?? angle;
-                double rotation = options.Horizontal ? -angle : 0.0;
-                Matrix3d transform = Matrix3d.Displacement(destination - center)
-                    * Matrix3d.Rotation(rotation, Vector3d.ZAxis, center) * Matrix3d.Scaling(options.Magnification, center);
-                var detail = new BlockReference(Point3d.Origin, snapshot.ObjectId);
-                Append(space, tx, detail);
-                ApplyCrop(tx, detail, center, options.Radius);
-                detail.TransformBy(transform);
-                Record(tx, detail, options, source.Visible ? sourceId : ObjectId.Null);
-
-                double paper = options.SourceScale;
-                var sourceCircle = new Circle(center, Vector3d.ZAxis, options.Radius)
-                    { Layer = BoundaryLayer, LinetypeScale = paper * 0.5 };
-                var detailCircle = new Circle(destination, Vector3d.ZAxis, options.Radius * options.Magnification)
-                    { Layer = BoundaryLayer, LinetypeScale = paper * 0.5 };
-                Append(space, tx, sourceCircle); Append(space, tx, detailCircle);
-                var beforeBubble = new HashSet<ObjectId>(space.Cast<ObjectId>());
-                AddSourceBubble(space, tx, database, textStyle, options, center, source.GeometricExtents.MaxPoint.X);
-                var sourceAnnotations = new HashSet<ObjectId>(space.Cast<ObjectId>().Where(id => !beforeBubble.Contains(id))) { sourceCircle.ObjectId };
-
-                var result = new StairDetailResult { BlockId = detail.ObjectId };
-                var connectors = new List<Entity>();
-                if (options.ConnectingLeader)
-                {
-                    List<Point3d> boundary = CirclePoints(center, options.Radius, 64);
-                    if (StairCalloutBridge.TryCreateLeader(boundary, transform, paper * 1.2, database, out List<Entity> leader))
-                    {
-                        result.UsedCallout = true;
-                        foreach (Entity entity in leader) { entity.Layer = AnnotationLayer; Append(space, tx, entity); connectors.Add(entity); }
-                    }
-                    else AddConnector(space, tx, center, options.Radius, destination, options.Radius * options.Magnification);
-                }
-
-                var treads = FindTreads(pieces, center, options.Radius, angle);
-                if (options.Dimensions) result.DimensionCount = AddDimensions(space, tx, dimStyle, options, treads, transform, destination, angle + rotation);
-                if (options.Notes) result.NoteCount = AddNotes(space, tx, textStyle, options, pieces, center, destination, transform, angle);
-                AddTitle(space, tx, textStyle, options, destination, connectors);
-                result.SourceEntityIds = sourceAnnotations.ToArray();
-                result.DetailEntityIds = space.Cast<ObjectId>().Where(id => !before.Contains(id) && !sourceAnnotations.Contains(id)).ToArray();
+                StairDetailResult result = Create(database, tx, sourceId, options, center, destination);
                 tx.Commit();
                 return result;
             }
         }
 
+        private StairDetailResult Create(Database database, Transaction tx, ObjectId sourceId, StairDetailOptions options,
+            Point3d center, Point3d destination)
+        {
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            var source = tx.GetObject(sourceId, OpenMode.ForRead) as BlockReference;
+            if (source == null || source.IsErased) throw new ArgumentException("Chọn block mặt cắt thang hợp lệ.");
+            double sx = Vector3d.XAxis.TransformBy(source.BlockTransform).Length;
+            double sy = Vector3d.YAxis.TransformBy(source.BlockTransform).Length;
+            if (Math.Abs(sx - sy) > Math.Max(sx, sy) * 1e-8)
+                throw new ArgumentException("Block nguồn cần có tỷ lệ X và Y bằng nhau để trích chi tiết đúng kích thước.");
+            if (Math.Abs(source.Normal.DotProduct(Vector3d.ZAxis)) < 1.0 - 1e-8)
+                throw new ArgumentException("Chọn mặt cắt nằm trên mặt phẳng WCS XY.");
+
+            var sourceRecord = (BlockTableRecord)tx.GetObject(source.BlockTableRecord, OpenMode.ForRead);
+            var sourceIds = new ObjectIdCollection();
+            foreach (ObjectId id in sourceRecord)
+            {
+                var entity = tx.GetObject(id, OpenMode.ForRead) as Entity;
+                if (entity != null && !IsSectionAnnotation(entity.Layer)
+                    && (!options.HideRailing || !IsRailing(entity.Layer))) sourceIds.Add(id);
+            }
+            if (sourceIds.Count == 0) throw new ArgumentException("Block nguồn không có hình học để trích.");
+
+            var table = (BlockTable)tx.GetObject(database.BlockTableId, OpenMode.ForWrite);
+            var snapshot = new BlockTableRecord { Name = "STAIR_DETAIL_" + Guid.NewGuid().ToString("N") };
+            table.Add(snapshot); tx.AddNewlyCreatedDBObject(snapshot, true);
+            var pieces = new List<Piece>();
+            using (var mapping = new IdMapping())
+            {
+                database.DeepCloneObjects(sourceIds, snapshot.ObjectId, mapping, false);
+                foreach (ObjectId id in sourceIds)
+                {
+                    IdPair pair = mapping.Lookup(id);
+                    if (!pair.IsCloned) continue;
+                    var clone = (Entity)tx.GetObject(pair.Value, OpenMode.ForWrite);
+                    clone.TransformBy(source.BlockTransform);
+                }
+            }
+            var definitions = new Dictionary<ObjectId, ObjectId>();
+            foreach (ObjectId id in snapshot)
+            {
+                if (tx.GetObject(id, OpenMode.ForRead) is BlockReference nested)
+                {
+                    ObjectId definition = CloneDefinition(database, tx, nested.BlockTableRecord, definitions, options.HideRailing);
+                    nested.UpgradeOpen(); nested.BlockTableRecord = definition;
+                }
+            }
+            foreach (ObjectId id in snapshot)
+            {
+                var entity = (Entity)tx.GetObject(id, OpenMode.ForRead);
+                if (entity is Hatch hatch) { hatch.UpgradeOpen(); hatch.EvaluateHatch(true); }
+                CollectPieces(tx, entity, Matrix3d.Identity, pieces, 0);
+            }
+            if (!pieces.Any(p => p.Intersects(center, options.Radius)))
+                throw new ArgumentException("Vùng trích không chạm hình học của thang. Chọn lại tâm trên bậc cần trích.");
+
+            EnsureLayer(database, tx, BoundaryLayer, 8, "DASHED", LineWeight.LineWeight018);
+            EnsureLayer(database, tx, AnnotationLayer, 7, "Continuous", LineWeight.LineWeight018);
+            EnsureLayer(database, tx, DimensionLayer, 8, "Continuous", LineWeight.LineWeight013);
+            EnsureLayer(database, tx, ReferenceLayer, 8, "CENTER", LineWeight.LineWeight013);
+            ObjectId textStyle = EnsureTextStyle(database, tx);
+            ObjectId dimStyle = EnsureDimStyle(database, tx, textStyle, options.SourceScale);
+            var space = (BlockTableRecord)tx.GetObject(source.OwnerId, OpenMode.ForWrite);
+            var before = new HashSet<ObjectId>(space.Cast<ObjectId>());
+
+            Vector3d sourceX = Vector3d.XAxis.TransformBy(source.BlockTransform).GetNormal();
+            double angle = Math.Atan2(sourceX.Y, sourceX.X);
+            if (!source.ExtensionDictionary.IsNull)
+            {
+                var dictionary = (DBDictionary)tx.GetObject(source.ExtensionDictionary, OpenMode.ForRead);
+                if (dictionary.Contains("STAIRDRAW_SOURCE_FRAME"))
+                    using (var frame = ((Xrecord)tx.GetObject(dictionary.GetAt("STAIRDRAW_SOURCE_FRAME"), OpenMode.ForRead)).Data)
+                        angle = (double)frame.AsArray()[0].Value;
+            }
+            angle = options.FrameAngle ?? angle;
+            double rotation = options.Horizontal ? -angle : 0.0;
+            Matrix3d transform = Matrix3d.Displacement(destination - center)
+                * Matrix3d.Rotation(rotation, Vector3d.ZAxis, center) * Matrix3d.Scaling(options.Magnification, center);
+            var detail = new BlockReference(Point3d.Origin, snapshot.ObjectId);
+            Append(space, tx, detail);
+            ApplyCrop(tx, detail, center, options.Radius);
+            detail.TransformBy(transform);
+            Record(tx, detail, options, source.Visible ? sourceId : ObjectId.Null);
+
+            double paper = options.SourceScale;
+            var sourceCircle = new Circle(center, Vector3d.ZAxis, options.Radius)
+                { Layer = BoundaryLayer, LinetypeScale = paper * 0.5 };
+            var detailCircle = new Circle(destination, Vector3d.ZAxis, options.Radius * options.Magnification)
+                { Layer = BoundaryLayer, LinetypeScale = paper * 0.5 };
+            Append(space, tx, sourceCircle); Append(space, tx, detailCircle);
+            var beforeBubble = new HashSet<ObjectId>(space.Cast<ObjectId>());
+            AddSourceBubble(space, tx, database, textStyle, options, center, source.GeometricExtents.MaxPoint.X);
+            var sourceAnnotations = new HashSet<ObjectId>(space.Cast<ObjectId>().Where(id => !beforeBubble.Contains(id))) { sourceCircle.ObjectId };
+
+            var result = new StairDetailResult { BlockId = detail.ObjectId };
+            var connectors = new List<Entity>();
+            if (options.ConnectingLeader)
+            {
+                List<Point3d> boundary = CirclePoints(center, options.Radius, 64);
+                if (StairCalloutBridge.TryCreateLeader(boundary, transform, paper * 1.2, database, out List<Entity> leader))
+                {
+                    result.UsedCallout = true;
+                    foreach (Entity entity in leader) { entity.Layer = AnnotationLayer; Append(space, tx, entity); connectors.Add(entity); }
+                }
+                else AddConnector(space, tx, center, options.Radius, destination, options.Radius * options.Magnification);
+            }
+
+            var treads = FindTreads(pieces, center, options.Radius, angle);
+            if (options.Dimensions) result.DimensionCount = AddDimensions(space, tx, dimStyle, options, treads, transform, destination, angle + rotation);
+            if (options.Notes) result.NoteCount = AddNotes(space, tx, textStyle, options, pieces, center, destination, transform, angle);
+            AddTitle(space, tx, textStyle, options, destination, connectors);
+            result.SourceEntityIds = sourceAnnotations.ToArray();
+            result.DetailEntityIds = space.Cast<ObjectId>().Where(id => !before.Contains(id) && !sourceAnnotations.Contains(id)).ToArray();
+            return result;
+        }
+
         private static bool IsRailing(string layer) => layer == StairLayers.Railing || layer == StairLayers.RailingGlass;
+        private static bool IsSectionAnnotation(string layer) => layer == StairLayers.SectionDimension || layer == StairLayers.SectionLevel;
 
         private static ObjectId CloneDefinition(Database database, Transaction tx, ObjectId original,
             IDictionary<ObjectId, ObjectId> cache, bool hideRailing)
@@ -250,7 +262,11 @@ namespace StairDrawer.Services
             table.Add(definition); tx.AddNewlyCreatedDBObject(definition, true); cache.Add(original, definition.ObjectId);
             var source = (BlockTableRecord)tx.GetObject(original, OpenMode.ForRead);
             var entities = new ObjectIdCollection(source.Cast<ObjectId>()
-                .Where(id => !hideRailing || !IsRailing(((Entity)tx.GetObject(id, OpenMode.ForRead)).Layer)).ToArray());
+                .Where(id =>
+                {
+                    string layer = ((Entity)tx.GetObject(id, OpenMode.ForRead)).Layer;
+                    return !IsSectionAnnotation(layer) && (!hideRailing || !IsRailing(layer));
+                }).ToArray());
             using (var map = new IdMapping()) database.DeepCloneObjects(entities, definition.ObjectId, map, false);
             foreach (ObjectId id in definition)
             {
@@ -330,8 +346,8 @@ namespace StairDrawer.Services
             Vector3d x = new Vector3d(Math.Cos(angle), Math.Sin(angle), 0);
             Vector3d y = Vector3d.ZAxis.CrossProduct(x);
             double paper = options.SourceScale, radius = options.Radius * options.Magnification;
-            double top = Math.Max(radius + paper * 3, points.Max(p => (p - center).DotProduct(y)) + paper * 4);
-            double right = radius + paper * 3;
+            double top = Math.Max(radius + paper * 8, points.Max(p => (p - center).DotProduct(y)) + paper * 8);
+            double right = radius + paper * 8;
             int count = 0;
             for (int i = 1; i < points.Count; i++)
             {
@@ -386,7 +402,7 @@ namespace StairDrawer.Services
             foreach (var note in sorted)
             {
                 Point3d target = note.Item1.TransformBy(transform);
-                var label = AddText(space, tx, style, note.Item2, new Point3d(textX, rowY, center.Z), paper * 2.5, paper * 60);
+                var label = AddText(space, tx, style, note.Item2, new Point3d(textX, rowY, center.Z), paper * 2, paper * 60);
                 double baseline = rowY - label.ActualHeight - paper * 1.0;
                 AddNoteLeader(space, tx, target, new Point3d(textX - paper * 3, baseline, center.Z),
                     new Point3d(textX + label.ActualWidth, baseline, center.Z), paper, options.MaterialThickness * options.Magnification * .8);
@@ -397,7 +413,7 @@ namespace StairDrawer.Services
                 Point3d target = note.Item1.TransformBy(transform);
                 double noteY = center.Y - radius - paper * 2;
                 var label = AddText(space, tx, style, note.Item2,
-                    new Point3d(center.X + radius * 0.40, noteY, center.Z), paper * 2.5, paper * 60);
+                    new Point3d(center.X + radius * 0.40, noteY, center.Z), paper * 2, paper * 60);
                 double baseline = noteY - label.ActualHeight - paper;
                 AddNoteLeader(space, tx, target, new Point3d(center.X + radius * 0.32, baseline, center.Z),
                     new Point3d(label.Location.X + label.ActualWidth, baseline, center.Z), paper, options.MaterialThickness * options.Magnification * .8);
@@ -449,7 +465,7 @@ namespace StairDrawer.Services
         private static void AddSourceBubble(BlockTableRecord space, Transaction tx, Database database, ObjectId style,
             StairDetailOptions options, Point3d center, double sourceRight)
         {
-            double paper = options.SourceScale, radius = paper * 5;
+            double paper = options.SourceScale, radius = paper * 6;
             Point3d bubble = new Point3d(Math.Max(center.X + options.Radius + paper * 10, sourceRight + paper * 10),
                 center.Y + options.Radius * 0.65, center.Z);
             var bubbles = space.Cast<ObjectId>().Select(id => tx.GetObject(id, OpenMode.ForRead)).OfType<Circle>()
@@ -459,11 +475,11 @@ namespace StairDrawer.Services
             Point3d border = center + (bubble - center).GetNormal() * options.Radius;
             Append(space, tx, new Line(border, bubble - Vector3d.XAxis * radius) { Layer = AnnotationLayer });
             Append(space, tx, new Circle(bubble, Vector3d.ZAxis, radius) { Layer = AnnotationLayer });
-            if (string.IsNullOrWhiteSpace(options.Sheet)) CenterText(space, tx, database, style, options.Number, bubble, paper * 3.5, paper * 8);
+            if (string.IsNullOrWhiteSpace(options.Sheet)) CenterText(space, tx, database, style, options.Number, bubble, paper * 2.5, paper * 8);
             else
             {
                 Append(space, tx, new Line(bubble - Vector3d.XAxis * radius, bubble + Vector3d.XAxis * radius) { Layer = AnnotationLayer });
-                CenterText(space, tx, database, style, options.Number, bubble + Vector3d.YAxis * (paper * 2.2), paper * 3.2, paper * 8);
+                CenterText(space, tx, database, style, options.Number, bubble + Vector3d.YAxis * (paper * 2.2), paper * 2.5, paper * 8);
                 CenterText(space, tx, database, style, options.Sheet, bubble - Vector3d.YAxis * (paper * 2.2), paper * 2.0, paper * 8);
             }
         }
@@ -473,29 +489,29 @@ namespace StairDrawer.Services
         {
             double paper = options.SourceScale, radius = options.Radius * options.Magnification;
             double titleY = center.Y - radius - paper * 15;
-            Point3d bubble = new Point3d(center.X - radius + paper * 5, titleY - paper * 2.5, center.Z);
+            Point3d bubble = new Point3d(center.X - radius + paper * 6, titleY - paper * 2, center.Z);
             // Keep the number bubble beside an optional routed Callout connector.
             foreach (Polyline connector in connectors.OfType<Polyline>())
             {
                 for (int i = 1; i < connector.NumberOfVertices; i++)
                 {
                     Point3d a = connector.GetPoint3dAt(i - 1), b = connector.GetPoint3dAt(i);
-                    double clearance = paper * 7;
+                    double clearance = paper * 8;
                     if (Math.Abs(a.X - b.X) < 1e-7 && Math.Abs(bubble.X - a.X) < clearance
                         && bubble.Y > Math.Min(a.Y, b.Y) - clearance && bubble.Y < Math.Max(a.Y, b.Y) + clearance)
                         bubble = new Point3d(a.X + clearance, bubble.Y, bubble.Z);
                 }
             }
-            Append(space, tx, new Circle(bubble, Vector3d.ZAxis, paper * 5) { Layer = AnnotationLayer });
-            CenterText(space, tx, space.Database, style, options.Number, bubble, paper * 3.5, paper * 8);
-            double textX = bubble.X + paper * 7;
+            Append(space, tx, new Circle(bubble, Vector3d.ZAxis, paper * 6) { Layer = AnnotationLayer });
+            CenterText(space, tx, space.Database, style, options.Number, bubble, paper * 2.5, paper * 8);
+            double textX = bubble.X + paper * 8;
             MText title = AddText(space, tx, style, options.Title.ToUpperInvariant(),
-                new Point3d(textX, titleY, center.Z), paper * 3.5, Math.Max(radius * 2, paper * 65));
+                new Point3d(textX, titleY, center.Z), paper * 4, Math.Max(radius * 2, paper * 65));
             double underline = titleY - title.ActualHeight - paper * 0.8;
             double right = Math.Max(center.X + radius, textX + title.ActualWidth);
             Append(space, tx, new Line(new Point3d(textX, underline, center.Z), new Point3d(right, underline, center.Z)) { Layer = AnnotationLayer });
             var ratio = AddText(space, tx, style, "1:" + options.DetailScale.ToString("0.##", CultureInfo.InvariantCulture),
-                new Point3d(right, underline - paper * 1.5, center.Z), paper * 2.5, paper * 20);
+                new Point3d(right, underline - paper * 1.5, center.Z), paper * 2, paper * 20);
             ratio.Attachment = AttachmentPoint.TopRight;
         }
 
@@ -568,7 +584,7 @@ namespace StairDrawer.Services
             return points;
         }
 
-        private static ObjectId EnsureTextStyle(Database database, Transaction tx)
+        internal static ObjectId EnsureTextStyle(Database database, Transaction tx)
         {
             var styles = (TextStyleTable)tx.GetObject(database.TextStyleTableId, OpenMode.ForRead);
             const string name = "STAIR-DETAIL-ARIAL";
@@ -578,17 +594,44 @@ namespace StairDrawer.Services
             styles.Add(style); tx.AddNewlyCreatedDBObject(style, true); return style.ObjectId;
         }
 
-        private static ObjectId EnsureDimStyle(Database database, Transaction tx, ObjectId font, double scale)
+        internal static ObjectId EnsureDimStyle(Database database, Transaction tx, ObjectId font, double scale)
         {
             var table = (DimStyleTable)tx.GetObject(database.DimStyleTableId, OpenMode.ForRead);
-            string name = "STAIR-DETAIL-" + scale.ToString("0.##", CultureInfo.InvariantCulture);
+            string name = "STAIR-DETAIL-CALLOUT-" + scale.ToString("0.##", CultureInfo.InvariantCulture);
             if (table.Has(name)) return table[name];
             table.UpgradeOpen();
-            var style = new DimStyleTableRecord { Name = name, Dimtxsty = font, Dimscale = scale, Dimtxt = 2.5,
-                Dimasz = 1.2, Dimexo = 1, Dimexe = 1.5, Dimgap = 0.8, Dimtad = 1, Dimdec = 2, Dimzin = 8,
-                Dimclrd = Color.FromColorIndex(ColorMethod.ByAci, 8), Dimclre = Color.FromColorIndex(ColorMethod.ByAci, 8),
-                Dimclrt = Color.FromColorIndex(ColorMethod.ByAci, 7) };
+            // Match Callout's paper dimensions without changing the drawing's global DIM variables.
+            ObjectId tick = EnsureArchitecturalTick(database, tx);
+            var style = new DimStyleTableRecord
+            {
+                Name = name, Dimtxsty = font, Dimscale = scale, Dimtxt = 2,
+                Dimtih = false, Dimtoh = true, Dimtad = 1, Dimgap = .6, Dimtfill = 1,
+                Dimasz = 1, Dimexo = 0, Dimdli = 6, Dimexe = 1, Dimdle = 1, Dimcen = .09,
+                DimfxlenOn = true, Dimfxlen = 6, Dimblk = tick,
+                Dimlunit = 2, Dimdec = 1, Dimtdec = 1, Dimdsep = '.', Dimzin = 8,
+                Dimclrd = Color.FromColorIndex(ColorMethod.ByBlock, 0),
+                Dimclre = Color.FromColorIndex(ColorMethod.ByBlock, 0),
+                Dimclrt = Color.FromColorIndex(ColorMethod.ByAci, 2),
+                Dimlwd = LineWeight.ByBlock, Dimlwe = LineWeight.ByBlock
+            };
             table.Add(style); tx.AddNewlyCreatedDBObject(style, true); return style.ObjectId;
+        }
+
+        private static ObjectId EnsureArchitecturalTick(Database database, Transaction tx)
+        {
+            var table = (BlockTable)tx.GetObject(database.BlockTableId, OpenMode.ForRead);
+            // Reuse AutoCAD's standard tick when it already exists in the target database.
+            if (table.Has("_ARCHTICK")) return table["_ARCHTICK"];
+            const string name = "STAIR-DETAIL-ARCHTICK";
+            if (table.Has(name)) return table[name];
+            table.UpgradeOpen();
+            var definition = new BlockTableRecord { Name = name };
+            table.Add(definition); tx.AddNewlyCreatedDBObject(definition, true);
+            var tick = new Polyline(2) { ConstantWidth = .15, ColorIndex = 0 };
+            tick.AddVertexAt(0, new Point2d(-.5, -.5), 0, 0, 0);
+            tick.AddVertexAt(1, new Point2d(.5, .5), 0, 0, 0);
+            Append(definition, tx, tick);
+            return definition.ObjectId;
         }
 
         private static void EnsureLayer(Database database, Transaction tx, string name, short color, string linetype, LineWeight weight)
