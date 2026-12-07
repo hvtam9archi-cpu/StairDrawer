@@ -43,6 +43,8 @@ namespace StairDrawer.Models
         public double LinetypeScale { get; }
     }
 
+    internal enum RailingMemberType { None, Handrail, Post, Picket, HorizontalRail, Bracket, BasePlate }
+
     internal sealed class PolylinePrimitive
     {
         public PolylinePrimitive(
@@ -52,7 +54,9 @@ namespace StairDrawer.Models
             double globalWidth = 0.0,
             double linetypeScale = 1.0,
             bool drawOnTop = false,
-            bool occludesBackground = false)
+            bool occludesBackground = false,
+            RailingMemberType railingMember = RailingMemberType.None,
+            IEnumerable<double> bulges = null)
         {
             if (vertices == null)
             {
@@ -60,6 +64,10 @@ namespace StairDrawer.Models
             }
 
             Vertices = new List<Point2>(vertices);
+            Bulges = bulges == null ? new double[Vertices.Count] : new List<double>(bulges).ToArray();
+            if (Bulges.Count != Vertices.Count) throw new ArgumentException("Each polyline vertex requires a bulge.", nameof(bulges));
+            foreach (double bulge in Bulges)
+                if (!NumericValidation.IsFinite(bulge)) throw new ArgumentException("Bulges must be finite.", nameof(bulges));
             if (Vertices.Count < 2)
             {
                 throw new ArgumentException("A polyline requires at least two vertices.", nameof(vertices));
@@ -89,6 +97,8 @@ namespace StairDrawer.Models
             {
                 throw new ArgumentOutOfRangeException(nameof(globalWidth));
             }
+            if ((layerName == StairLayers.Railing || layerName == StairLayers.RailingGlass) && globalWidth != 0)
+                throw new ArgumentException("Lan can phải là polyline đường bao từng cấu kiện, Width luôn bằng 0.", nameof(globalWidth));
 
             if (!NumericValidation.IsFinite(linetypeScale) || linetypeScale <= 0.0)
             {
@@ -106,9 +116,34 @@ namespace StairDrawer.Models
             LinetypeScale = linetypeScale;
             DrawOnTop = drawOnTop;
             OccludesBackground = occludesBackground;
+            RailingMember = railingMember;
         }
 
         public IReadOnlyList<Point2> Vertices { get; }
+        public IReadOnlyList<double> Bulges { get; }
+
+        // Only renderers and wipeout boundaries tessellate arcs. DWG members retain exact native bulges.
+        public IReadOnlyList<Point2> FlattenedVertices()
+        {
+            var points = new List<Point2>();
+            int segments = Closed ? Vertices.Count : Vertices.Count - 1;
+            for (int i = 0; i < segments; i++)
+            {
+                Point2 a = Vertices[i], b = Vertices[(i + 1) % Vertices.Count];
+                points.Add(a);
+                double bulge = Bulges[i];
+                if (Math.Abs(bulge) < 1e-12) continue;
+                Point2 chord = b - a;
+                Point2 center = (a + b) * .5 + new Point2(-chord.Y, chord.X) * ((1 - bulge * bulge) / (4 * bulge));
+                double angle = Math.Atan2(a.Y - center.Y, a.X - center.X), sweep = 4 * Math.Atan(bulge);
+                double radius = (a - center).Length;
+                int divisions = (int)Math.Ceiling(Math.Abs(sweep) / (Math.PI / 96));
+                for (int k = 1; k < divisions; k++)
+                    points.Add(center + new Point2(Math.Cos(angle + sweep * k / divisions), Math.Sin(angle + sweep * k / divisions)) * radius);
+            }
+            if (!Closed) points.Add(Vertices[Vertices.Count - 1]);
+            return points.AsReadOnly();
+        }
 
         public bool Closed { get; }
 
@@ -121,6 +156,7 @@ namespace StairDrawer.Models
         public bool DrawOnTop { get; }
 
         public bool OccludesBackground { get; }
+        public RailingMemberType RailingMember { get; }
     }
 
     internal sealed class WipeoutPrimitive
@@ -249,11 +285,12 @@ namespace StairDrawer.Models
 
     internal sealed class DimensionPrimitive
     {
-        public DimensionPrimitive(Point2 first, Point2 second, Point2 linePoint, double rotation, int scale)
+        public DimensionPrimitive(Point2 first, Point2 second, Point2 linePoint, double rotation, int scale, string textPrefix = "")
         {
             if (!NumericValidation.IsFinite(rotation)) throw new ArgumentOutOfRangeException(nameof(rotation));
             if (scale < 5 || scale > 1000 || scale % 5 != 0) throw new ArgumentOutOfRangeException(nameof(scale));
             First = first; Second = second; LinePoint = linePoint; Rotation = rotation; Scale = scale;
+            TextPrefix = textPrefix ?? "";
             var direction = new Point2(Math.Cos(rotation), Math.Sin(rotation));
             Start = Project(first, linePoint, direction);
             End = Project(second, linePoint, direction);
@@ -267,6 +304,7 @@ namespace StairDrawer.Models
         public Point2 LinePoint { get; }
         public double Rotation { get; }
         public int Scale { get; }
+        public string TextPrefix { get; }
         public Point2 Start { get; }
         public Point2 End { get; }
         public Point2 TextPosition { get; }
@@ -277,6 +315,21 @@ namespace StairDrawer.Models
             Point2 delta = point - linePoint;
             return linePoint + direction * (delta.X * direction.X + delta.Y * direction.Y);
         }
+    }
+
+    internal sealed class LeaderPrimitive
+    {
+        public LeaderPrimitive(Point2 target, Point2 knee, Point2 textPosition, string text, double height)
+        {
+            if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Leader text is required.", nameof(text));
+            if (!NumericValidation.IsFinite(height) || height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+            Target = target; Knee = knee; TextPosition = textPosition; Text = text; Height = height;
+        }
+        public Point2 Target { get; }
+        public Point2 Knee { get; }
+        public Point2 TextPosition { get; }
+        public string Text { get; }
+        public double Height { get; }
     }
 
     internal sealed class DrawingModel
@@ -291,5 +344,6 @@ namespace StairDrawer.Models
 
         public IList<TextPrimitive> Texts { get; } = new List<TextPrimitive>();
         public IList<DimensionPrimitive> Dimensions { get; } = new List<DimensionPrimitive>();
+        public IList<LeaderPrimitive> Leaders { get; } = new List<LeaderPrimitive>();
     }
 }

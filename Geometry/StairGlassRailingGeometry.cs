@@ -139,7 +139,7 @@ namespace StairDrawer.Geometry
                 Math.Max(at.X - forward * 10, at.X + forward * 100), at.Y + 10);
             AddIronBoxPost(metal, at.X - half, at.Y + 10, at.X + half, at.Y + 10,
                 at.Y + p.RailingHeight + slope * half - railHalf,
-                at.Y + p.RailingHeight - slope * half - railHalf, true);
+                at.Y + p.RailingHeight - slope * half - railHalf);
         }
 
         private static void AddGlassClamp(DrawingModel drawing, DrawingModel metal, double postX, double edgeX, double y, double direction)
@@ -267,15 +267,5 @@ namespace StairDrawer.Geometry
 
         private static double Cross2(Point2 a, Point2 b) => a.X * b.Y - a.Y * b.X;
 
-        private static void NormalizeConnectedRailing(DrawingModel drawing)
-        {
-            var masks = drawing.Wipeouts.Where(a => a.LayerName == StairLayers.Railing).ToArray();
-            if (masks.Length == 0) return;
-            var members = masks.Select(a => new PolylinePrimitive(a.Boundary, true, StairLayers.Railing)).ToArray();
-            var covers = drawing.Polylines.Where(a => a.LayerName == StairLayers.Railing && !a.OccludesBackground && a.Closed).ToArray();
-            foreach (PolylinePrimitive outline in drawing.Polylines.Where(a => a.LayerName == StairLayers.Railing && a.OccludesBackground).ToArray()) drawing.Polylines.Remove(outline);
-            foreach (WipeoutPrimitive mask in masks) drawing.Wipeouts.Remove(mask);
-            RailingOutlineGeometry.Append(drawing, members, true, covers);
-        }
     }
 }

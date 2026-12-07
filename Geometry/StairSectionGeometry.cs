@@ -16,7 +16,6 @@ namespace StairDrawer.Geometry
         private const double IronMemberThickness = 20.0;
         private const double IronMainPostSpacing = 560.0;
         private const double IronIntermediatePostSpacing = 120.0;
-        private const int IronIntermediatePostPatternCount = 4;
         private const double IronUpperRailClearance = 100.0;
         private const double IronLowerRailClearance = 100.0;
         private const double StairSupportWidth = 220.0;
@@ -29,7 +28,6 @@ namespace StairDrawer.Geometry
         public static DrawingModel Create(StairSectionParameters parameters)
         {
             DrawingModel drawing = CreateCore(parameters);
-            NormalizeConnectedRailing(drawing);
             AddSectionDimensions(drawing, parameters);
             return drawing;
         }
@@ -142,9 +140,11 @@ namespace StairDrawer.Geometry
                     nearVertices.Add(full[index]);
                 }
 
-                near.Polylines[0] = new PolylinePrimitive(nearVertices, true, StairLayers.Railing, drawOnTop: true);
+                near.Polylines[0] = new PolylinePrimitive(nearVertices, true, StairLayers.Railing, drawOnTop: true,
+                    railingMember: RailingMemberType.Handrail);
                 upperHandrail = new PolylinePrimitive(
-                    new[] { full[4], full[5], full[6], full[7] }, true, StairLayers.Railing, drawOnTop: true);
+                    new[] { full[4], full[5], full[6], full[7] }, true, StairLayers.Railing, drawOnTop: true,
+                    railingMember: RailingMemberType.Handrail);
                 far.Polylines.Add(upperHandrail);
             }
             for (int index = 0; index < flights.Count; index++)
@@ -190,9 +190,8 @@ namespace StairDrawer.Geometry
             }
 
             var nearMembers = new List<PolylinePrimitive>(near.Polylines);
-            RailingOutlineGeometry.Append(drawing, new List<PolylinePrimitive>(far.Polylines), false, nearMembers);
-            RailingOutlineGeometry.Append(drawing, nearMembers, true,
-                upperHandrail == null ? null : new[] { upperHandrail });
+            RailingOutlineGeometry.Append(drawing, new List<PolylinePrimitive>(far.Polylines), false);
+            RailingOutlineGeometry.Append(drawing, nearMembers, true);
         }
 
         private static DrawingModel ReflectSection(DrawingModel drawing)
@@ -223,7 +222,7 @@ namespace StairDrawer.Geometry
 
                 target.Polylines.Add(new PolylinePrimitive(
                     vertices, polyline.Closed, polyline.LayerName, polyline.GlobalWidth, polyline.LinetypeScale,
-                    polyline.DrawOnTop, polyline.OccludesBackground));
+                    polyline.DrawOnTop, polyline.OccludesBackground, polyline.RailingMember));
             }
 
             foreach (WipeoutPrimitive wipeout in source.Wipeouts)
@@ -919,7 +918,7 @@ namespace StairDrawer.Geometry
                         double halfWidth = IronHandrailDiameter * 0.5;
                         AddIronBoxPost(
                             drawing, railX - halfWidth, railingBottom, railX + halfWidth, railingBottom,
-                            railingTop, railingTop, true);
+                            railingTop, railingTop);
                     }
                     else
                     {
@@ -1193,11 +1192,19 @@ namespace StairDrawer.Geometry
                 - (IronMemberThickness * 0.5);
             double lowerRailCenterOffset = IronLowerRailClearance
                 + (IronMemberThickness * 0.5);
+            var stations = new double[mainPostBayCount + 1];
+            for (int index = 0; index <= mainPostBayCount; index++)
+            {
+                double width = index == 0 ? (includeStartPost ? firstPostWidth : 0)
+                    : index == mainPostBayCount ? (includeEndPost ? lastPostWidth : 0) : IronMemberThickness;
+                stations[index] = SeatPostOnSurface(horizontalLength * index / mainPostBayCount,
+                    width, horizontalLength, getSurfaceElevation);
+            }
 
             for (int bayIndex = 0; bayIndex < mainPostBayCount; bayIndex++)
             {
-                double bayStart = horizontalLength * bayIndex / mainPostBayCount;
-                double bayEnd = horizontalLength * (bayIndex + 1) / mainPostBayCount;
+                double bayStart = stations[bayIndex];
+                double bayEnd = stations[bayIndex + 1];
                 if (bayIndex > 0 || includeStartPost)
                 {
                     AddIronMainPost(
@@ -1214,24 +1221,20 @@ namespace StairDrawer.Geometry
                 }
 
                 double bayLength = bayEnd - bayStart;
-                int intermediatePostCount = Math.Min(
-                    IronIntermediatePostPatternCount,
-                    Math.Max(
-                        0,
-                        (int)Math.Round(
-                            bayLength / IronIntermediatePostSpacing,
-                            MidpointRounding.AwayFromZero) - 1));
-                double firstIntermediateOffset = intermediatePostCount == 0
-                    ? 0.0
-                    : (bayLength
-                        - ((intermediatePostCount - 1) * IronIntermediatePostSpacing)) * 0.5;
+                double startPostWidth = bayIndex == 0 ? (includeStartPost ? firstPostWidth : 0) : IronMemberThickness;
+                double endPostWidth = bayIndex == mainPostBayCount - 1 ? (includeEndPost ? lastPostWidth : 0) : IronMemberThickness;
+                double clear = bayLength - (startPostWidth + endPostWidth) * .5;
+                double maximumGap = IronIntermediatePostSpacing - IronMemberThickness;
+                int intermediatePostCount = Math.Max(0, (int)Math.Ceiling((clear - maximumGap) / (IronMemberThickness + maximumGap)));
+                double gap = (clear - intermediatePostCount * IronMemberThickness) / (intermediatePostCount + 1);
+                double firstIntermediateOffset = startPostWidth * .5 + gap + IronMemberThickness * .5;
                 for (int intermediateIndex = 0;
                     intermediateIndex < intermediatePostCount;
                     intermediateIndex++)
                 {
                     double progress = bayStart
                         + firstIntermediateOffset
-                        + (intermediateIndex * IronIntermediatePostSpacing);
+                        + (intermediateIndex * (gap + IronMemberThickness));
                     double referenceElevation = getReferenceElevation(progress);
                     AddIronIntermediatePost(
                         drawing,
@@ -1243,12 +1246,6 @@ namespace StairDrawer.Geometry
                         memberVerticalHalfThickness);
                 }
 
-                double startPostWidth = bayIndex == 0
-                    ? includeStartPost ? firstPostWidth : 0.0
-                    : IronMemberThickness;
-                double endPostWidth = bayIndex == mainPostBayCount - 1
-                    ? includeEndPost ? lastPostWidth : 0.0
-                    : IronMemberThickness;
                 double railStart = bayStart + (startPostWidth * 0.5);
                 double railEnd = bayEnd - (endPostWidth * 0.5);
                 if (railEnd - railStart > PointTolerance)
@@ -1283,14 +1280,30 @@ namespace StairDrawer.Geometry
             {
                 AddIronMainPost(
                     drawing,
-                    endX,
-                    getSurfaceElevation(horizontalLength),
-                    getReferenceElevation(horizontalLength),
+                    startX + direction * stations[mainPostBayCount],
+                    getSurfaceElevation(stations[mainPostBayCount]),
+                    getReferenceElevation(stations[mainPostBayCount]),
                     worldSlope,
                     railingHeight,
                     handrailVerticalHalfThickness,
                     lastPostWidth);
             }
+        }
+
+        private static double SeatPostOnSurface(double target, double width, double length, Func<double, double> surface)
+        {
+            if (width <= PointTolerance) return target;
+            double half = width * .5;
+            // The final post sits entirely on the landing after the last riser.
+            if (target >= length - PointTolerance) return length + half;
+            double center = Math.Max(half, Math.Min(length - half, target));
+            foreach (double shift in new[] { 0.0, half + 1e-6, -half - 1e-6, width + 1e-6, -width - 1e-6 })
+            {
+                double candidate = Math.Max(half, Math.Min(length - half, center + shift));
+                if (Math.Abs(surface(candidate - half + 1e-7) - surface(candidate + half - 1e-7)) <= 1e-7)
+                    return candidate;
+            }
+            throw new ArgumentException("Bề rộng mặt bậc không đủ để đặt chân trụ lan can.");
         }
 
         private static void AddIronMainPost(
@@ -1320,7 +1333,7 @@ namespace StairDrawer.Geometry
                     + (worldSlope * (leftX - centerX))
                     + railingHeight
                     - handrailVerticalHalfThickness,
-                visibleWidth < IronTerminalPostWidth - PointTolerance);
+                RailingMemberType.Post);
         }
 
         private static void AddIronIntermediatePost(
@@ -1347,7 +1360,7 @@ namespace StairDrawer.Geometry
                 rightReferenceElevation + lowerRailCenterOffset + memberVerticalHalfThickness,
                 rightReferenceElevation + upperRailCenterOffset - memberVerticalHalfThickness,
                 leftReferenceElevation + upperRailCenterOffset - memberVerticalHalfThickness,
-                true);
+                RailingMemberType.Picket);
         }
 
         private static void AddIronBoxPost(
@@ -1358,7 +1371,7 @@ namespace StairDrawer.Geometry
             double bottomRightElevation,
             double topRightElevation,
             double topLeftElevation,
-            bool closeTop)
+            RailingMemberType memberType = RailingMemberType.Post)
         {
             drawing.Polylines.Add(new PolylinePrimitive(
                 new[]
@@ -1368,9 +1381,9 @@ namespace StairDrawer.Geometry
                     new Point2(rightX, bottomRightElevation),
                     new Point2(rightX, topRightElevation)
                 },
-                closeTop,
+                true,
                 StairLayers.Railing,
-                drawOnTop: true));
+                drawOnTop: true, railingMember: memberType));
         }
 
         private static void AddIronRailSegmentBetweenPosts(
@@ -1398,7 +1411,7 @@ namespace StairDrawer.Geometry
                 },
                 true,
                 StairLayers.Railing,
-                drawOnTop: true));
+                drawOnTop: true, railingMember: RailingMemberType.HorizontalRail));
         }
 
         private static void AddFlightHandrail(
@@ -1414,13 +1427,13 @@ namespace StairDrawer.Geometry
                 double slope = parameters.RiserHeight / parameters.TreadDepth;
                 if (index == 0)
                 {
-                    double extension = IronTerminalPostWidth * 0.5;
+                    double extension = IronTerminalPostWidth * .5;
                     first -= new Point2(flight.Direction * extension, slope * extension);
                 }
 
                 if (index == flights.Count - 1 && parameters.PlanType != StairPlanType.LShape)
                 {
-                    double extension = IronTerminalPostWidth * 0.5;
+                    double extension = IronTerminalPostWidth;
                     landing += new Point2(flight.Direction * extension, slope * extension);
                 }
                 AddVertexIfDistinct(centerline, first);
@@ -1501,7 +1514,7 @@ namespace StairDrawer.Geometry
             DrawingModel drawing, StairSectionParameters parameters, double centerX, double bottom, double top)
         {
             double halfWidth = StairRailingDimensions.TurnPostWidth * 0.5;
-            AddIronBoxPost(drawing, centerX - halfWidth, bottom, centerX + halfWidth, bottom, top, top, true);
+            AddIronBoxPost(drawing, centerX - halfWidth, bottom, centerX + halfWidth, bottom, top, top);
         }
         private static void AddContinuousMemberOutline(
             DrawingModel drawing,
@@ -1572,7 +1585,7 @@ namespace StairDrawer.Geometry
                 outline,
                 true,
                 StairLayers.Railing,
-                drawOnTop: true));
+                drawOnTop: true, railingMember: RailingMemberType.Handrail));
         }
 
         private static Point2 GetOffsetJoint(

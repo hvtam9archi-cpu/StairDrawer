@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:StairDrawer.UI"
-        Title="StairDrawer – Đường dốc" Width="1060" Height="750" MinWidth="940" MinHeight="680"
+        Title="StairDrawer – Vẽ Ramp dốc" Width="1120" Height="800" MinWidth="1000" MinHeight="740"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
         FontFamily="Segoe UI" FontSize="12" Foreground="#E8EAED" Loaded="OnLoaded">
@@ -110,69 +110,83 @@
             <Border Background="#12141A" CornerRadius="10,10,0,0" MouseLeftButtonDown="OnTitleDrag">
                 <DockPanel Margin="12,0,8,0">
                     <Button DockPanel.Dock="Right" Content="×" Width="32" Style="{StaticResource DarkButton}" Click="OnCancel" AutomationProperties.Name="Đóng" />
-                    <Border Width="22" Height="22" Background="#2563EB" CornerRadius="4" Margin="0,0,8,0">
-                        <TextBlock Text="R" HorizontalAlignment="Center" FontWeight="Bold" />
-                    </Border>
-                    <TextBlock Text="ĐƯỜNG DỐC TIẾP CẬN" FontWeight="SemiBold" />
+                    <TextBlock Text="Vẽ ramp dốc" FontWeight="SemiBold" />
                 </DockPanel>
             </Border>
             <Grid Grid.Row="1" Margin="14,8,14,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="325" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="355" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,0,6,10">
-                        <TextBlock Text="DẠNG ĐƯỜNG DỐC" FontWeight="SemiBold" Margin="0,4,0,10" />
-                        <WrapPanel>
-                            <RadioButton x:Name="StraightRadio" Content="Thẳng" GroupName="Layout" Checked="OnChanged" />
-                            <RadioButton x:Name="LShapeRadio" Content="Chữ L" GroupName="Layout" IsChecked="True" Checked="OnChanged" />
-                            <RadioButton x:Name="UShapeRadio" Content="Chữ U" GroupName="Layout" Checked="OnChanged" />
-                            <RadioButton x:Name="UserPathRadio" Content="Theo đường dẫn" GroupName="Layout" Checked="OnChanged" />
-                        </WrapPanel>
-                        <TextBlock Text="Đường dẫn: LINE hoặc polyline hở, đoạn thẳng trên WCS XY. Chọn sau khi đóng cửa sổ; thứ tự đỉnh là hướng đi lên."
-                                   Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,0,0,12" />
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="105" /></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="38" /><RowDefinition Height="38" /><RowDefinition Height="38" />
-                                <RowDefinition Height="38" /><RowDefinition Height="38" /><RowDefinition Height="38" />
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="Chênh cao (mm)" /><TextBox x:Name="RiseBox" Grid.Column="1" Text="600" TextChanged="OnChanged" AutomationProperties.Name="Chênh cao" />
-                            <TextBlock Grid.Row="1" Text="Độ dốc 1:N / dốc tối đa" /><TextBox x:Name="SlopeBox" Grid.Row="1" Grid.Column="1" Text="12" TextChanged="OnChanged" AutomationProperties.Name="Mẫu số độ dốc" />
-                            <TextBlock Grid.Row="2" Text="Rộng thông thủy (mm)" /><TextBox x:Name="WidthBox" Grid.Row="2" Grid.Column="1" Text="1500" TextChanged="OnChanged" AutomationProperties.Name="Bề rộng thông thủy" />
-                            <TextBlock Grid.Row="3" Text="Chiều dài chiếu nghỉ (mm)" /><TextBox x:Name="LandingBox" Grid.Row="3" Grid.Column="1" Text="1500" TextChanged="OnChanged" AutomationProperties.Name="Chiều dài chiếu nghỉ" />
-                            <TextBlock Grid.Row="4" Text="Khe hai vế chữ U (mm)" /><TextBox x:Name="GapBox" Grid.Row="4" Grid.Column="1" Text="200" TextChanged="OnChanged" AutomationProperties.Name="Khe hai vế" />
-                            <TextBlock Grid.Row="5" Text="Dày bản dốc (mm)" /><TextBox x:Name="SlabBox" Grid.Row="5" Grid.Column="1" Text="150" TextChanged="OnChanged" AutomationProperties.Name="Chiều dày bản dốc" />
-                        </Grid>
-                        <CheckBox x:Name="RailsCheck" Content="Tay vịn hai bên, hai cao độ 700 / 900" IsChecked="True" Checked="OnChanged" Unchecked="OnChanged" Margin="0,12,0,8" />
-                        <TextBlock Text="Gờ an toàn 100 mm. Tự chia vế dốc không quá 9000 mm; có chiếu đầu và chiếu cuối."
-                                   Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,0,0,16" />
-                        <TextBlock Text="BẢN VẼ — CHỌN MỘT LOẠI" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <TextBlock Text="Bản vẽ" FontWeight="SemiBold" Margin="0,0,0,10" />
                         <WrapPanel>
                             <RadioButton x:Name="PlanRadio" Content="Mặt bằng" GroupName="DrawingMode" IsChecked="True" Checked="OnChanged" />
                             <RadioButton x:Name="SectionRadio" Content="Mặt cắt triển khai" GroupName="DrawingMode" Checked="OnChanged" />
+                            <RadioButton x:Name="DetailRadio" Content="Chi tiết lan can" GroupName="DrawingMode" Checked="OnChanged" />
+                            <RadioButton x:Name="FloorDetailRadio" Content="Chi tiết sàn dốc" GroupName="DrawingMode" Checked="OnChanged" />
                         </WrapPanel>
-                        <TextBlock Text="Mặt cắt theo chiều dài tuyến, gồm phần dốc và phần chiếu nghỉ; không phải hình chiếu đứng của chữ L/U."
-                                   Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,4,0,8" />
-                        <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#9CA3AF" Margin="0,8,0,0" />
+
+                        <StackPanel x:Name="LayoutFields">
+                            <TextBlock Text="Dạng đường dốc" FontWeight="SemiBold" Margin="0,4,0,10" />
+                            <WrapPanel>
+                                <RadioButton x:Name="StraightRadio" Content="Thẳng" GroupName="Layout" IsChecked="True" Checked="OnChanged" />
+                                <RadioButton x:Name="LShapeRadio" Content="Chữ L" GroupName="Layout" Checked="OnChanged" />
+                                <RadioButton x:Name="UShapeRadio" Content="Chữ U" GroupName="Layout" Checked="OnChanged" />
+                                <RadioButton x:Name="UserPathRadio" Content="Theo LINE / Polyline" GroupName="Layout" Checked="OnChanged" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock Text="Kích thước (mm)" FontWeight="SemiBold" Margin="0,8,0,6" />
+                        <DockPanel x:Name="RiseField" Height="38">
+                            <TextBox x:Name="RiseBox" DockPanel.Dock="Right" Width="105" Text="600" TextChanged="OnChanged" AutomationProperties.Name="Chênh cao" />
+                            <TextBlock Text="Chênh cao" />
+                        </DockPanel>
+                        <DockPanel Height="38">
+                            <TextBox x:Name="WidthBox" DockPanel.Dock="Right" Width="105" Text="1500" TextChanged="OnChanged" AutomationProperties.Name="Rộng thông thủy" />
+                            <TextBlock Text="Rộng thông thủy" />
+                        </DockPanel>
+                        <DockPanel x:Name="LandingField" Height="38">
+                            <TextBox x:Name="LandingBox" DockPanel.Dock="Right" Width="105" Text="1500" TextChanged="OnChanged" AutomationProperties.Name="Dài chiếu nghỉ" />
+                            <TextBlock Text="Dài chiếu nghỉ" />
+                        </DockPanel>
+                        <DockPanel x:Name="GapField" Height="38">
+                            <TextBox x:Name="GapBox" DockPanel.Dock="Right" Width="105" Text="200" TextChanged="OnChanged" AutomationProperties.Name="Khe giữa hai mép bản dốc" />
+                            <TextBlock Text="Khe giữa hai mép bản dốc" />
+                        </DockPanel>
+                        <DockPanel x:Name="SlabField" Height="38">
+                            <TextBox x:Name="SlabBox" DockPanel.Dock="Right" Width="105" Text="150" TextChanged="OnChanged" AutomationProperties.Name="Dày sàn nền ngang" />
+                            <TextBlock Text="Dày sàn nền ngang" />
+                        </DockPanel>
+                        <TextBlock Text="Gờ chân lan can" FontWeight="SemiBold" Margin="0,12,0,8" />
+                        <WrapPanel>
+                            <RadioButton x:Name="KerbRadio" Content="Có gờ" GroupName="KerbOption" IsChecked="True" Checked="OnChanged" />
+                            <RadioButton x:Name="NoKerbRadio" Content="Không gờ" GroupName="KerbOption" Checked="OnChanged" />
+                        </WrapPanel>
+                        <StackPanel x:Name="FinishFields">
+                            <TextBlock Text="Hoàn thiện sàn" FontWeight="SemiBold" Margin="0,6,0,8" />
+                            <WrapPanel>
+                                <RadioButton x:Name="MortarFloorRadio" Content="Vữa nhám 20 mm" GroupName="FloorFinish" IsChecked="True" Checked="OnChanged" />
+                                <RadioButton x:Name="StoneFloorRadio" Content="Đá nhám 20 + vữa 20 mm" GroupName="FloorFinish" Checked="OnChanged" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="Salmon" Margin="0,8,0,0" Visibility="Collapsed" />
                     </StackPanel>
                 </ScrollViewer>
                 <Border Grid.Column="2" Background="#1A1C21" BorderBrush="#333640" BorderThickness="1" CornerRadius="6" Margin="0,0,0,10">
                     <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="48" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                        <TextBlock x:Name="PreviewTitle" Text="Preview mặt bằng" Margin="12,0" FontWeight="SemiBold" />
+                        <Grid.RowDefinitions><RowDefinition Height="32" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <StackPanel Margin="12,6">
+                            <TextBlock x:Name="PreviewTitle" Text="Mặt bằng" FontWeight="SemiBold" />
+                        </StackPanel>
                         <local:RampPreview x:Name="Preview" Grid.Row="1" Margin="8" />
-                        <TextBlock x:Name="PathHint" Grid.Row="1" Text="Preview mẫu. Tuyến thực tế được kiểm tra khi chọn đường dẫn trong AutoCAD."
-                                   VerticalAlignment="Bottom" TextWrapping="Wrap" Foreground="#9CA3AF" Margin="14" Visibility="Collapsed" />
                     </Grid>
                 </Border>
             </Grid>
             <Border Grid.Row="2" Background="#12141A" CornerRadius="0,0,10,10">
-                <DockPanel Margin="14,8">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Grid Margin="14,8">
+                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
                         <Button Content="Hủy" IsCancel="True" Click="OnCancel" Style="{StaticResource DarkButton}" Margin="0,0,8,0" />
-                        <Button x:Name="DrawButton" Content="Vẽ đường dốc" IsDefault="True" Click="OnDraw" Style="{StaticResource AccentButton}" />
+                        <Button x:Name="DrawButton" Content="Vẽ Ramp dốc" IsDefault="True" Click="OnDraw" Style="{StaticResource AccentButton}" />
                     </StackPanel>
-                    <TextBlock Text="Đơn vị mm · RAMPDRAW" Foreground="#9CA3AF" />
-                </DockPanel>
+                </Grid>
             </Border>
         </Grid>
     </Border>

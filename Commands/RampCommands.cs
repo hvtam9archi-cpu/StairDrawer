@@ -15,8 +15,8 @@ namespace StairDrawer.Commands
 {
     public sealed class RampCommands
     {
-        private RampParameters _previous;
-        private StairDrawingMode _previousDrawingMode = StairDrawingMode.Plan;
+        private RampConfigurationWindow.Inputs _previous;
+        private RampDrawingMode _previousDrawingMode = RampDrawingMode.Plan;
 
         [CommandMethod(CommandNames.Ramp, CommandFlags.Modal)]
         public void DrawRamp()
@@ -30,20 +30,28 @@ namespace StairDrawer.Commands
                 RampParameters parameters = window.Parameters;
                 IReadOnlyList<Point2> path = null;
                 double pathElevation = 0;
-                if (parameters.LayoutType == RampLayoutType.UserPath
+                bool floor = window.DrawingMode == RampDrawingMode.FloorDetail;
+                bool detail = window.DrawingMode == RampDrawingMode.RailingDetail || floor;
+                if (!detail && parameters.LayoutType == RampLayoutType.UserPath
                     && !RampInteraction.TryGetPath(document.Database, document.Editor, out path, out pathElevation)) return;
-                RampLayout layout = RampGeometry.CreateLayout(parameters, path);
-                bool plan = window.DrawingMode == StairDrawingMode.Plan;
-                DrawingModel drawing = plan ? RampGeometry.CreatePlan(layout) : RampGeometry.CreateSection(layout);
-                string label = plan ? "mặt bằng" : "mặt cắt triển khai";
+                RampLayout layout = detail ? null : RampGeometry.CreateLayout(parameters, path);
+                if (layout != null) parameters = layout.Parameters;
+                bool plan = window.DrawingMode == RampDrawingMode.Plan;
+                DrawingModel drawing = floor ? RampFloorDetailGeometry.Create(parameters) : detail ? RampDetailGeometry.Create(parameters)
+                    : plan ? RampGeometry.CreatePlan(layout) : RampGeometry.CreateSection(layout);
+                string label = floor ? "chi tiết cấu tạo sàn dốc" : detail ? "chi tiết lan can" : plan ? "mặt bằng" : "mặt cắt triển khai";
                 StairPlacement placement;
                 if (plan && path != null) placement = new StairPlacement(new Point3d(0, 0, pathElevation), Vector3d.XAxis);
                 else if (!RampInteraction.TryGetPlacement(document.Editor, label, out placement)) return;
                 int count = new StairDrawingService().Draw(document.Database, drawing, placement);
-                _previous = parameters;
+                _previous = window.RememberInputs();
                 _previousDrawingMode = window.DrawingMode;
-                document.Editor.WriteMessage("\nĐã vẽ {0} đường dốc: {1} đối tượng; chênh cao {2:0.#} mm; độ dốc 1:{3:0.##}.",
-                    label, count, parameters.Rise, layout.ActualSlopeDenominator);
+                if (floor) document.Editor.WriteMessage("\nĐã vẽ chi tiết cấu tạo sàn dốc: {0} đối tượng; sàn nền BTCT ngang dày {1} mm; phần tạo dốc dày tăng dần; hoàn thiện {2}.",
+                    count, parameters.SlabThickness, parameters.FloorFinish == RampFloorFinish.RoughStone ? "đá nhám 20 + vữa lót 20" : "vữa xi măng nhám 20");
+                else if (detail) document.Editor.WriteMessage("\nĐã vẽ chi tiết lan can ramp: {0} đối tượng; tay vịn Ø40, cao 700/900; {1}.", count,
+                    parameters.HasKerb ? "gờ 150×100, trụ trên gờ" : "không gờ, trụ trên mặt hoàn thiện");
+                else document.Editor.WriteMessage("\nĐã vẽ {0} đường dốc: {1} đối tượng; chênh cao {2:0.###} mm; độ dốc cố định 1:12.{3}",
+                    label, count, parameters.Rise, path == null ? "" : " Chênh cao tính theo tuyến đã chọn sau khi trừ chiếu nghỉ.");
             }
             catch (AutoCADException error) { Report(document, "lỗi AutoCAD", error); }
             catch (System.Exception error) { Report(document, "không thể vẽ", error); }

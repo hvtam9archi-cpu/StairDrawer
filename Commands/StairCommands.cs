@@ -20,6 +20,7 @@ namespace StairDrawer.Commands
         public const string Draw = "STAIRDRAW";
         public const string Detail = "STAIRDETAIL";
         public const string Ramp = "RAMPDRAW";
+        public const string Railing = "RAILDRAW";
     }
 
     public sealed class StairCommands

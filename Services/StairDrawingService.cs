@@ -35,6 +35,12 @@ namespace StairDrawer.Services
             new LayerDefinition(StairLayers.Brick, 30, LineWeight.LineWeight018, "Continuous"),
             new LayerDefinition(StairLayers.Finish, 2, LineWeight.LineWeight030, "Continuous"),
             new LayerDefinition(StairLayers.Railing, 3, LineWeight.LineWeight025, "Continuous"),
+            new LayerDefinition(StairLayers.RampGrooves, 8, LineWeight.LineWeight013, "Continuous"),
+            new LayerDefinition(StairLayers.RampKerb, 8, LineWeight.LineWeight025, "Continuous"),
+            new LayerDefinition(StairLayers.RampKerbCut, 1, LineWeight.LineWeight035, "Continuous"),
+            new LayerDefinition(StairLayers.RampMortar, 8, LineWeight.LineWeight013, "Continuous"),
+            new LayerDefinition(StairLayers.RampStone, 30, LineWeight.LineWeight018, "Continuous"),
+            new LayerDefinition(StairLayers.RampSlopeFill, 8, LineWeight.LineWeight025, "Continuous"),
             new LayerDefinition(StairLayers.RailingGlass, 4, LineWeight.LineWeight018, "Continuous")
         };
 
@@ -158,7 +164,7 @@ namespace StairDrawer.Services
                     transaction);
 
                 entityCount += AppendWipeouts(
-                    drawing.Wipeouts,
+                    System.Linq.Enumerable.Where(drawing.Wipeouts, mask => mask.LayerName != StairLayers.Railing),
                     transform,
                     placement.Origin.Z,
                     currentSpace,
@@ -174,7 +180,7 @@ namespace StairDrawer.Services
                     transaction);
 
                 double baseRotation = transform.Rotation;
-                ObjectId sectionFont = drawing.Dimensions.Count > 0
+                ObjectId sectionFont = drawing.Dimensions.Count > 0 || drawing.Leaders.Count > 0
                     ? StairDetailService.EnsureTextStyle(database, transaction) : database.Textstyle;
                 // Fastener heads stay visible above glass hatches and opaque metal masks, as in the preview.
                 foreach (CirclePrimitive primitive in drawing.Circles)
@@ -218,10 +224,46 @@ namespace StairDrawer.Services
                     ObjectId style = StairDetailService.EnsureDimStyle(database, transaction, sectionFont, primitive.Scale);
                     var dimension = new RotatedDimension(baseRotation + primitive.Rotation,
                         transform.ToWorld(primitive.First), transform.ToWorld(primitive.Second), transform.ToWorld(primitive.LinePoint),
-                        "", style) { Layer = StairLayers.SectionDimension, Dimlfac = 1 };
+                        primitive.TextPrefix.Length == 0 ? "" : primitive.TextPrefix + "<>", style)
+                        { Layer = StairLayers.SectionDimension, Dimlfac = 1 };
                     AppendEntity(currentSpace, transaction, dimension);
                     dimension.RecomputeDimensionBlock(true);
                     entityCount++;
+                }
+
+                foreach (LeaderPrimitive primitive in drawing.Leaders)
+                {
+                    Point3d LeaderPoint(Point2 point)
+                    {
+                        Point3d world = transform.ToWorld(point);
+                        return new Point3d(world.X, world.Y, 0);
+                    }
+                    // Associate in the leader's initial XY plane, then move both objects to the insertion Z.
+                    // Appending nonzero-Z vertices does not move the native Leader's annotation plane.
+                    var note = new MText
+                    {
+                        Contents = primitive.Text.Replace("\n", "\\P"), TextHeight = primitive.Height,
+                        Location = LeaderPoint(primitive.TextPosition), Rotation = baseRotation,
+                        Attachment = AttachmentPoint.BottomLeft, TextStyleId = sectionFont, Layer = StairLayers.PlanText
+                    };
+                    AppendEntity(currentSpace, transaction, note);
+                    var leader = new Leader { Layer = StairLayers.PlanText, HasArrowHead = true,
+                        DimensionStyle = database.Dimstyle, Dimscale = 1, Dimasz = primitive.Height * .7,
+                        Dimgap = primitive.Height * .25 };
+                    leader.AppendVertex(LeaderPoint(primitive.Target));
+                    leader.AppendVertex(LeaderPoint(primitive.Knee));
+                    leader.AppendVertex(LeaderPoint(primitive.TextPosition));
+                    AppendEntity(currentSpace, transaction, leader);
+                    leader.Annotation = note.ObjectId;
+                    leader.EvaluateLeader();
+                    if (placement.Origin.Z != 0)
+                    {
+                        var elevationTransform = Matrix3d.Displacement(Vector3d.ZAxis * placement.Origin.Z);
+                        leader.TransformBy(elevationTransform);
+                        note.TransformBy(elevationTransform);
+                        leader.EvaluateLeader();
+                    }
+                    entityCount += 2;
                 }
 
                 if (batchTransaction == null) transaction.Commit();
@@ -250,11 +292,16 @@ namespace StairDrawer.Services
                 }
 
                 Polyline polyline = CreatePolyline(primitive, transform, elevation);
+                if (primitive.OccludesBackground && primitive.Closed && primitive.LayerName == StairLayers.Railing)
+                    appendedCount += AppendWipeouts(new[] { new WipeoutPrimitive(primitive.FlattenedVertices(), primitive.LayerName) },
+                        transform, elevation, currentSpace, transaction);
                 AppendEntity(currentSpace, transaction, polyline);
                 appendedCount++;
                 if (primitive.Closed
                     && (primitive.LayerName == StairLayers.Brick || primitive.LayerName == StairLayers.Concrete
-                        || primitive.LayerName == StairLayers.RailingGlass))
+                        || primitive.LayerName == StairLayers.RailingGlass || primitive.LayerName == StairLayers.RampKerbCut
+                        || primitive.LayerName == StairLayers.RampMortar || primitive.LayerName == StairLayers.RampStone
+                        || primitive.LayerName == StairLayers.RampSlopeFill))
                 {
                     AppendMaterialHatch(currentSpace, transaction, polyline, transform.Rotation);
                     appendedCount++;
@@ -276,14 +323,16 @@ namespace StairDrawer.Services
                 currentSpace.AppendEntity(hatch);
                 transaction.AddNewlyCreatedDBObject(hatch, true);
 
-                bool concrete = boundary.Layer == StairLayers.Concrete;
+                bool concrete = boundary.Layer == StairLayers.Concrete || boundary.Layer == StairLayers.RampKerbCut;
                 bool glass = boundary.Layer == StairLayers.RailingGlass;
+                bool mortar = boundary.Layer == StairLayers.RampMortar, stone = boundary.Layer == StairLayers.RampStone;
                 string pattern = glass ? "AR-RROOF" : concrete ? "M_BTCT" : "ANSI31";
                 HatchPatternType type = concrete ? HatchPatternType.CustomDefined : HatchPatternType.PreDefined;
                 double unitScale = currentSpace.Database.Measurement == MeasurementValue.English ? 25.4 : 1.0;
                 hatch.SetHatchPattern(type, pattern);
-                hatch.PatternScale = glass || concrete ? 10.0 : 4.0 * unitScale;
-                hatch.PatternAngle = rotation < 0.0 ? rotation + (Math.PI * 2.0) : rotation;
+                hatch.PatternScale = glass || concrete ? 10.0 : (mortar ? .6 : stone ? 1.2 : 4.0) * unitScale;
+                double angle = rotation + (stone ? Math.PI * .5 : 0);
+                hatch.PatternAngle = angle < 0.0 ? angle + (Math.PI * 2.0) : angle;
                 if (glass)
                 {
                     hatch.Color = Color.FromRgb(34, 211, 238);
@@ -365,7 +414,7 @@ namespace StairDrawer.Services
                 for (int vertexIndex = 0; vertexIndex < primitive.Vertices.Count; vertexIndex++)
                 {
                     Point3d point = transform.ToWorld(primitive.Vertices[vertexIndex]);
-                    polyline.AddVertexAt(vertexIndex, new Point2d(point.X, point.Y), 0.0, 0.0, 0.0);
+                    polyline.AddVertexAt(vertexIndex, new Point2d(point.X, point.Y), primitive.Bulges[vertexIndex], 0.0, 0.0);
                 }
 
                 polyline.ConstantWidth = primitive.GlobalWidth;

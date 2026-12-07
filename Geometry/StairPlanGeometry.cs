@@ -345,7 +345,7 @@ namespace StairDrawer.Geometry
             }
 
             drawing.Polylines.Add(new PolylinePrimitive(
-                outline, true, StairLayers.Railing, drawOnTop: true));
+                outline, true, StairLayers.Railing, drawOnTop: true, railingMember: RailingMemberType.Handrail));
         }
 
         private static void AddUSteppedTurn(
@@ -609,7 +609,7 @@ namespace StairDrawer.Geometry
                 drawOnTop: true));
         }
 
-        private static void AddDirectionPath(
+        internal static void AddDirectionPath(
             DrawingModel drawing,
             Point2[] pathVertices,
             double stairWidth)

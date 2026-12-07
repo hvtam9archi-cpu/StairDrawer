@@ -16,6 +16,7 @@ namespace StairDrawer.Initialization
     {
         private const string TabId = "TH_TOOLS_TAB";
         private const string PanelId = "STAIRDRAWER_PANEL";
+        private const string RailingPanelId = "STAIRDRAWER_RAIL_PANEL";
         private bool _initialized;
         private bool _waitingForRibbon;
 
@@ -87,28 +88,55 @@ namespace StairDrawer.Initialization
                 tab.Panels.Add(new RibbonPanel { Source = source });
             }
 
-            AddButton(source, "STAIRDRAWER_DRAW", "Vẽ thang", CommandNames.Draw,
+            AddButton(source, "STAIRDRAWER_DRAW", "Vẽ cầu thang", CommandNames.Draw,
                 "Vẽ mặt bằng hoặc mặt cắt thang thẳng, chữ L, chữ U.", false);
             AddButton(source, "STAIRDRAWER_DETAIL", "Trích chi tiết", CommandNames.Detail,
                 "Tự nhận vị trí, thông số và trích cả chi tiết bậc thang, mũi bậc từ mặt cắt đã chọn.", true);
-            AddButton(source, "STAIRDRAWER_RAMP", "Đường dốc", CommandNames.Ramp,
-                "Vẽ đường dốc tiếp cận thẳng, chữ L, chữ U hoặc theo LINE/polyline; chọn mặt bằng hoặc mặt cắt triển khai.", false);
+            // Remove the legacy ramp button from the stair panel when updating an existing ribbon.
+            for (int i = source.Items.Count - 1; i >= 0; i--)
+                if (source.Items[i].Id == "STAIRDRAWER_RAMP") source.Items.RemoveAt(i);
+            RibbonPanelSource ramps = null;
+            foreach (RibbonPanel panel in tab.Panels)
+                if (panel.Source?.Id == "STAIRDRAWER_RAMP_PANEL") { ramps = panel.Source; break; }
+            if (ramps == null)
+            {
+                ramps = new RibbonPanelSource { Id = "STAIRDRAWER_RAMP_PANEL", Title = "Ramp dốc" };
+                tab.Panels.Add(new RibbonPanel { Source = ramps });
+            }
+            AddButton(ramps, "STAIRDRAWER_RAMP", "Vẽ Ramp dốc", CommandNames.Ramp,
+                "Ramp 1:12 theo QCVN 10:2024/BXD: thẳng, L, U, LINE/polyline; tự chia chiếu nghỉ; mặt bằng, mặt cắt và chi tiết lan can.", false);
+            RibbonPanelSource railings = null;
+            foreach (RibbonPanel panel in tab.Panels)
+                if (panel.Source?.Id == RailingPanelId) { railings = panel.Source; break; }
+            if (railings == null)
+            {
+                railings = new RibbonPanelSource { Id = RailingPanelId, Title = "Lan can" };
+                tab.Panels.Add(new RibbonPanel { Source = railings });
+            }
+            AddButton(railings, "STAIRDRAWER_RAIL", "Vẽ lan can", CommandNames.Railing,
+                "Bấm điểm hoặc chọn LINE, PLINE, CIRCLE, ARC để vẽ lan can.", false);
             return true;
         }
 
         private static void AddButton(RibbonPanelSource panel, string id, string text, string command, string toolTip, bool detail)
         {
-            foreach (RibbonItem item in panel.Items) if (item.Id == id) return;
+            foreach (RibbonItem item in panel.Items)
+                if (item.Id == id)
+                {
+                    var existing = item as RibbonButton;
+                    if (existing != null) { existing.Text = text; existing.ToolTip = toolTip; }
+                    return;
+                }
             panel.Items.Add(new RibbonButton
             {
                 Id = id, Text = text, ShowText = true, ShowImage = true,
                 Size = RibbonItemSize.Large, Orientation = Orientation.Vertical,
                 CommandParameter = command, CommandHandler = RibbonCommandHandler.Instance,
-                Image = CreateIcon(16, detail, command == CommandNames.Ramp), LargeImage = CreateIcon(32, detail, command == CommandNames.Ramp), ToolTip = toolTip
+                Image = CreateIcon(16, detail, command), LargeImage = CreateIcon(32, detail, command), ToolTip = toolTip
             });
         }
 
-        private static ImageSource CreateIcon(int size, bool detail, bool ramp = false)
+        private static ImageSource CreateIcon(int size, bool detail, string command)
         {
             var group = new DrawingGroup();
             group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 32, 32))));
@@ -118,7 +146,12 @@ namespace StairDrawer.Initialization
             group.Children.Add(new GeometryDrawing(blue, null, new RectangleGeometry(new Rect(1, 1, 30, 30), 6, 6)));
             var stairPen = new Pen(Brushes.White, detail ? 2 : 2.5)
                 { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            if (ramp)
+            if (command == CommandNames.Railing)
+            {
+                group.Children.Add(new GeometryDrawing(null, stairPen, MediaGeometry.Parse("M 5,8 L 27,8 M 7,8 L 7,26 M 16,8 L 16,26 M 25,8 L 25,26")));
+                group.Children.Add(new GeometryDrawing(null, new Pen(cyan, 2), MediaGeometry.Parse("M 7,14 L 25,14 M 7,20 L 25,20")));
+            }
+            else if (command == CommandNames.Ramp)
             {
                 group.Children.Add(new GeometryDrawing(null, stairPen, MediaGeometry.Parse("M 5,25 L 27,9 M 5,29 L 27,29")));
                 group.Children.Add(new GeometryDrawing(null, new Pen(cyan, 2), MediaGeometry.Parse("M 5,19 L 27,3 M 8,17 L 8,23 M 23,6 L 23,12")));
@@ -152,7 +185,8 @@ namespace StairDrawer.Initialization
                 try
                 {
                     string command = (parameter as RibbonButton)?.CommandParameter as string ?? parameter as string;
-                    if (command != CommandNames.Draw && command != CommandNames.Detail && command != CommandNames.Ramp) return;
+                    if (command != CommandNames.Draw && command != CommandNames.Detail
+                        && command != CommandNames.Ramp && command != CommandNames.Railing) return;
                     Document document = AutoCADApplication.DocumentManager.MdiActiveDocument;
                     if (document == null) return;
                     // Ribbon runs outside a command; queue the registered command to enter AutoCAD's command context.

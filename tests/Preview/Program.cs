@@ -23,6 +23,26 @@ internal static class PreviewChecks
             object section = Enum.Parse(modeType, "Section");
             Directory.CreateDirectory(args[0]);
             RampPreviewChecks.Run(application, args[0]);
+            foreach (string shape in new[] { "StraightRadioButton", "LShapeRadioButton", "UShapeRadioButton" })
+            foreach (bool reverse in new[] { false, true })
+            {
+                var window = (Window)Activator.CreateInstance(windowType, BindingFlags.Instance | BindingFlags.NonPublic,
+                    null, new[] { section, (object)true, null }, null);
+                var root = (FrameworkElement)window.Content;
+                root.Measure(new Size(980, 720)); root.Arrange(new Rect(0, 0, 980, 720)); root.UpdateLayout();
+                windowType.GetMethod("OnWindowLoaded", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(window, new object[] { window, new RoutedEventArgs(FrameworkElement.LoadedEvent) });
+                ((RadioButton)window.FindName(shape)).IsChecked = true;
+                ((CheckBox)window.FindName("DrawRailingCheckBox")).IsChecked = true;
+                ((RadioButton)window.FindName("IronRailingRadioButton")).IsChecked = true;
+                ((CheckBox)window.FindName("ReverseSectionViewCheckBox")).IsChecked = reverse;
+                root.UpdateLayout(); application.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                var bitmap = new RenderTargetBitmap(980, 720, 96, 96, PixelFormats.Pbgra32); bitmap.Render(root);
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                string path = Path.Combine(args[0], "Iron-" + shape + (reverse ? "-reverse" : "-forward") + ".png");
+                using (FileStream stream = File.Create(path)) encoder.Save(stream);
+                window.Close(); Console.WriteLine("PASS: " + path);
+            }
             foreach (string mount in new[] { "RecessedChannelRadioButton", "DoublePadRadioButton" })
             foreach (bool reverse in new[] { false, true })
             {

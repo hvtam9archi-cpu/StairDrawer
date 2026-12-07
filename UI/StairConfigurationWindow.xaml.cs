@@ -847,6 +847,8 @@ namespace StairDrawer.UI
                 }
 
                 Brush fill = GetPreviewFill(polyline.LayerName);
+                if (polyline.OccludesBackground && polyline.Closed && polyline.LayerName == StairLayers.Railing)
+                    fill = PreviewWipeoutBrush;
                 if (polyline.Closed && polyline.LayerName == StairLayers.Brick)
                 {
                     brickHatch = brickHatch ?? CreateBrickHatchBrush(transform.Scale);
@@ -989,6 +991,7 @@ namespace StairDrawer.UI
         {
             foreach (WipeoutPrimitive wipeout in drawing.Wipeouts)
             {
+                if (wipeout.LayerName == StairLayers.Railing) continue; // Each member masks immediately before its own outline.
                 var points = new List<Point>();
                 foreach (Point2 vertex in wipeout.Boundary)
                 {

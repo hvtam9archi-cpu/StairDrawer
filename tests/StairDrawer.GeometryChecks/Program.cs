@@ -14,6 +14,8 @@ internal static class Program
     private static void Run()
     {
         RampChecks.Run();
+        RouteRailingChecks.Run();
+        RailingMemberChecks.Run();
         SheetLayoutChecks.Run();
         SectionChecks.Run();
         AutomaticDetailChecks.Run();

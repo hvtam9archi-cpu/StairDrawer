@@ -52,6 +52,12 @@ namespace StairDrawer.Interaction
                 }
                 else throw new ArgumentException("Đường dẫn phải là LINE hoặc lightweight polyline.");
             }
+            var directionOptions = new PromptKeywordOptions("\nHướng đi lên [Giu/Dao] <Giu>: ") { AllowNone = true };
+            directionOptions.Keywords.Add("Giu"); directionOptions.Keywords.Add("Dao");
+            directionOptions.Keywords.Default = "Giu";
+            PromptResult direction = editor.GetKeywords(directionOptions);
+            if (direction.Status != PromptStatus.OK && direction.Status != PromptStatus.None) return false;
+            if (direction.StringResult == "Dao") snapshot.Reverse();
             points = snapshot.AsReadOnly();
             return true;
         }

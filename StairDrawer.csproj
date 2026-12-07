@@ -10,6 +10,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>false</UseWindowsForms>
     <LangVersion>7.3</LangVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**</DefaultItemExcludes>
     <AutoCADManagedDir Condition="'$(AutoCADManagedDir)' == ''">$(ACAD_MANAGED_DIR)</AutoCADManagedDir>
     <AutoCADExecutable Condition="'$(AutoCADExecutable)' == '' and Exists('$(AutoCADManagedDir)\acad.exe')">$(AutoCADManagedDir)\acad.exe</AutoCADExecutable>
     <AutoCADDebugScriptPath>$(MSBuildProjectDirectory)\bin\$(Platform)\$(Configuration)\$(TargetFramework)\start.scr</AutoCADDebugScriptPath>
@@ -27,6 +28,8 @@
 
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
+    <!-- Preserve legacy local ramp prototypes without compiling the obsolete combined stair/ramp API. -->
+    <Compile Remove="Geometry\StraightRamp*.cs;Models\StraightRampParameters.cs" />
     <Content Include="Patterns\M_BTCT.pat">
       <Link>M_BTCT.pat</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

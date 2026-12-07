@@ -3,7 +3,7 @@
                     AutodeskProduct="AutoCAD"
                     ProductType="Application"
                     Name="StairDrawer"
-                    Description="Ve cau thang va duong doc tiep can"
+                    Description="Ve cau thang, duong doc tiep can va lan can"
                     AppVersion="1.0.0"
                     ProductCode="{9A15060B-EA31-43EF-9A22-E71755ECD084}">
   <CompanyDetails Name="StairDrawer" />
@@ -12,8 +12,15 @@
     <ComponentEntry AppName="StairDrawer"
                     Version="1.0.0"
                     ModuleName="./Contents/Windows/StairDrawer.dll"
-                    AppDescription="Ve cau thang va duong doc tiep can"
+                    AppDescription="Ve cau thang, duong doc tiep can va lan can"
                     LoadOnAutoCADStartup="True"
-                    LoadOnCommandInvocation="True" />
+                    LoadOnCommandInvocation="True">
+      <Commands GroupName="StairDrawer">
+        <Command Global="STAIRDRAW" Local="STAIRDRAW" />
+        <Command Global="STAIRDETAIL" Local="STAIRDETAIL" />
+        <Command Global="RAMPDRAW" Local="RAMPDRAW" />
+        <Command Global="RAILDRAW" Local="RAILDRAW" />
+      </Commands>
+    </ComponentEntry>
   </Components>
 </ApplicationPackage>

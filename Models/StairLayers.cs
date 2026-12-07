@@ -17,5 +17,11 @@ namespace StairDrawer.Models
         public const string Finish = "STAIR-FINISH";
         public const string Railing = "STAIR-RAILING";
         public const string RailingGlass = "STAIR-RAILING-GLASS";
+        public const string RampGrooves = "RAMP-GROOVES";
+        public const string RampKerb = "RAMP-KERB";
+        public const string RampKerbCut = "RAMP-KERB-CUT";
+        public const string RampMortar = "RAMP-FLOOR-MORTAR";
+        public const string RampStone = "RAMP-FLOOR-STONE";
+        public const string RampSlopeFill = "RAMP-SLOPE-FILL";
     }
 }
